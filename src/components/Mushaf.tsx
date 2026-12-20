@@ -61,7 +61,7 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
   const [turnWait, setTurnWait] = useState(0); // seri sayımda sayfa çevrilip numara beklenirken saat yeniden kurulur
   const steps = useMemo(() => (quran && result ? beatsOf(claim, result, quran) : []), [quran, result, claim]);
   // Seslendirme: en son gelen cümle (line) okunup bitene (readLine) kadar sıradaki adım bekler
-  const lines: Map<number, string> = useMemo(() => (import.meta.env.DEV && result && steps.length ? narrationOf(claim, result, steps.length) : new Map<number, string>()), [claim, result, steps]);
+  const lines: Map<number, string> = useMemo(() => (result && steps.length ? narrationOf(claim, result, steps.length) : new Map<number, string>()), [claim, result, steps]);
   const line = step !== null ? Array.from(lines.keys()).filter(at => at < step).pop() : undefined;
   const [readLine, setReadLine] = useState<number>();
   const [silent, setSilent] = useState(false);
@@ -85,11 +85,11 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
   const stopPlay = () => { setPlaying(false); setStep(null); setReadLine(undefined); };
 
   // Seslendirme her hızda normal okunur; hız seçimi yalnızca sayımı ve sayfa çevirmeyi hızlandırır
-  useEffect(() => { if (import.meta.env.DEV) tuneVoice(1, silent); }, [silent]);
+  useEffect(() => tuneVoice(1, silent), [silent]);
 
   // Duraklatılan cümle, devam edince baştan okunur
   useEffect(() => {
-    if (!import.meta.env.DEV || !playing || !isReading) return;
+    if (!playing || !isReading) return;
     return speak(lines.get(line!)!, () => setReadLine(line));
   }, [playing, isReading, line, lines]);
 
@@ -414,13 +414,10 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
       <aside className="lg:w-80 shrink-0 space-y-4">
         <a href={BLOG.path} className={`block ${card} px-5 py-4 text-base font-bold tracking-tight ${strong}`}>{BLOG.title}</a>
 
-        {/* Seslendirme gibi yalnızca geliştirme sunucusunda görünür */}
-        {import.meta.env.DEV && (
-          <button type="button" onClick={togglePlayAll} className="blogger-btn-primary w-full flex items-center justify-center gap-2">
-            {playingAll ? <Square size={16} /> : <ListVideo size={16} />}
-            {playingAll ? `Tümünü bitir (${claimId} / ${CLAIMS.length})` : `${CLAIMS.length} maddeyi baştan sona oynat`}
-          </button>
-        )}
+        <button type="button" onClick={togglePlayAll} className="blogger-btn-primary w-full flex items-center justify-center gap-2">
+          {playingAll ? <Square size={16} /> : <ListVideo size={16} />}
+          {playingAll ? `Tümünü bitir (${claimId} / ${CLAIMS.length})` : `${CLAIMS.length} maddeyi baştan sona oynat`}
+        </button>
 
         {/* Dar ekran: açılır liste ve yalnızca seçili madde */}
         <div className="lg:hidden space-y-3">

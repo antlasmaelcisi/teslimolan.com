@@ -1,11 +1,10 @@
 import { recordingName } from './narration';
 
 /*
- * Seslendirme denemesi: her cümlenin ses dosyasını çalar.
- * Yalnızca geliştirme sunucusunda açıktır (import.meta.env.DEV); yayındaki siteye girmez.
- * Dosyalar proje kökündeki seslendirme-deneme klasöründedir (git dışı), adları cümleden türetilir:
- * cümle değişirse eski kayıt çalınmaz. Gerçek kayıtlar gelince yalnızca bu klasör değişecektir.
- * Önce eleven alt klasöründeki insan sesi denemesi (mp3) aranır; yoksa bilgisayar sesi (wav) çalar.
+ * Seslendirme: her cümlenin ses dosyasını çalar.
+ * Dosyalar public/seslendirme klasöründedir (mp3), adları cümleden türetilir: cümle değişirse eski kayıt çalınmaz.
+ * Önce eleven alt klasöründeki insan sesi aranır; yoksa bilgisayar sesi çalar, o da yoksa okuma süresi kadar beklenir.
+ * Kaynak kayıtlar proje kökündeki seslendirme-deneme klasöründedir (git dışı); oradan küçük mp3'e çevrilip buraya konur.
  */
 // Hız ve ses ayarı, okunan cümleyi baştan başlatmadan uygulanır
 let current: HTMLAudioElement | undefined;
@@ -18,7 +17,7 @@ export function speak(text: string, onEnd: () => void) {
   let timer = 0;
   const readSilently = () => { timer = window.setTimeout(onEnd, (800 + text.length * 70) / settings.rate); };
   const name = recordingName(text);
-  const sources = [`/seslendirme-deneme/eleven/${name}.mp3`, `/seslendirme-deneme/${name}.wav`];
+  const sources = [`/seslendirme/eleven/${name}.mp3`, `/seslendirme/${name}.mp3`];
   let audio: HTMLAudioElement | undefined;
   let stopped = false;
   const play = (i: number) => {
