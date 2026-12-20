@@ -531,3 +531,87 @@ table td em {
 }
 
 
+
+/* Mushaf: açık kitap, sayılan birimlerin parlaması ve altıgen sıra numaraları.
+   Kâğıt bütün temalarda aynı renktedir. */
+/* Bez kaplı sert kapak: marka yeşili, ince doku ve kenar ışığı */
+.mushaf-cover {
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .5 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+  border-radius: 7px;
+  background: var(--grain), linear-gradient(160deg, color-mix(in srgb, #1F7144 88%, #fff), color-mix(in srgb, #1F7144 82%, #000) 45%, color-mix(in srgb, #1F7144 62%, #000));
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.35), inset 1px 0 1px rgba(255, 255, 255, 0.12),
+    inset 0 -2px 2px rgba(0, 0, 0, 0.35), inset -1px 0 2px rgba(0, 0, 0, 0.25),
+    0 1px 2px rgba(0, 0, 0, 0.35), 0 10px 18px -6px rgba(0, 0, 0, 0.35), 0 30px 50px -18px rgba(0, 0, 0, 0.5);
+}
+/* Sırt: kapağın ortasındaki oluk */
+.mushaf-cover-double::before {
+  content: ""; position: absolute; inset: 0 calc(50% - 26px);
+  background: linear-gradient(to right, transparent, rgba(0, 0, 0, 0.45) 18%, rgba(255, 255, 255, 0.12) 34%, rgba(0, 0, 0, 0.25) 50%, rgba(255, 255, 255, 0.12) 66%, rgba(0, 0, 0, 0.45) 82%, transparent);
+}
+/* Alttaki sayfaların kenarları */
+.mushaf-stack {
+  position: absolute; border-radius: 2px;
+  background:
+    linear-gradient(to right, rgba(0, 0, 0, 0.28), transparent 14px, transparent calc(100% - 14px), rgba(0, 0, 0, 0.28)),
+    repeating-linear-gradient(to right, #f3e9c8 0 1px, #cfc39c 1px 2px) left / 14px 100% no-repeat,
+    repeating-linear-gradient(to right, #f3e9c8 0 1px, #cfc39c 1px 2px) right / 14px 100% no-repeat,
+    repeating-linear-gradient(to top, #cfc39c 0 1px, #f3e9c8 1px 2px);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5), 0 0 6px rgba(0, 0, 0, 0.3);
+}
+/* Ciltteki ek yerinden açık renkli kâğıt sızmasın */
+.mushaf-cover-double .mushaf-stack::after { content: ""; position: absolute; inset: 0 calc(50% - 45px); background: linear-gradient(to right, transparent, rgba(50, 35, 5, 0.12) 50%, rgba(50, 35, 5, 0.12) 50%, transparent), linear-gradient(to right, transparent 25%, rgba(50, 35, 5, 0.5) 50%, transparent 75%); }
+.mushaf-paper { background-color: #f3e9c8; color: #1d1d1f; }
+/* Kâğıdın kavisi: ciltte gölge, ardından ışık alan tümsek, dış kenarda hafif gölge */
+.mushaf-page-left, .mushaf-page-right {
+  background-image: linear-gradient(var(--outward), rgba(50, 35, 5, 0.5), rgba(50, 35, 5, 0.26) 2.5%, rgba(50, 35, 5, 0.12) 7%, rgba(50, 35, 5, 0.03) 13%, rgba(255, 255, 255, 0.3) 24%, rgba(255, 255, 255, 0.08) 48%, transparent 75%, rgba(50, 35, 5, 0.09));
+}
+.mushaf-page-left { --outward: to left; }
+.mushaf-page-right { --outward: to right; }
+/* Dönen yaprağın alttaki sayfalara düşen gölgesi */
+.mushaf-shadow { position: absolute; top: 0; bottom: 0; opacity: 0; will-change: transform, opacity; }
+.mushaf-shadow-left { background: linear-gradient(to left, rgba(0, 0, 0, 0.7), rgba(0, 0, 0, 0.25) 30%, transparent); }
+.mushaf-shadow-right { background: linear-gradient(to right, rgba(0, 0, 0, 0.7), rgba(0, 0, 0, 0.25) 30%, transparent); }
+/* Dönerken parlama çizilmez; hareket akıcı kalır */
+.mushaf-leaf .mushaf-hex { filter: none; }
+.mushaf-text { font-family: "Noto Sans Arabic", "Geeza Pro", "Segoe UI", sans-serif; line-height: 2.05; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; }
+.mushaf-ayah { display: inline-block; width: 1.45em; height: 1.45em; margin: 0 0.04em; vertical-align: -0.41em; line-height: 0; --ring: #1F7144; }
+.mushaf-ayah svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.mushaf-ayah circle { fill: #fbf6e4; stroke: var(--ring); stroke-width: 1.8; }
+.mushaf-ayah path { fill: var(--ring); }
+.mushaf-ayah text { font-family: var(--font-sans); font-weight: 700; fill: #1d1d1f; }
+/* Blogdaki dörtlü renk örüntüsü: sayılan her birim sırayla mavi, kırmızı, sarı, yeşil */
+.mushaf-tone-0 { --tone: #4285f4; }
+.mushaf-tone-1 { --tone: #ea4335; }
+.mushaf-tone-2 { --tone: #fbbc04; }
+.mushaf-tone-3 { --tone: #34a853; }
+.mushaf-glow { color: var(--tone, #0062cc); text-shadow: 0 0 10px color-mix(in srgb, var(--tone, #0062cc) 55%, transparent); }
+/* Sarı, krem kâğıtta okunsun: bir ton koyu ve parlamasız (altıgenler özgün sarıda kalır) */
+.mushaf-glow.mushaf-tone-2 { color: color-mix(in srgb, #fbbc04 45%, #bf9000); text-shadow: none; }
+.mushaf-sura-name { font: 700 0.8em var(--font-sans); letter-spacing: -0.025em; white-space: nowrap; }
+.mushaf-sura-name.mushaf-tone-2 { color: #bf9000; text-shadow: none; }
+.mushaf-remark { margin-top: 1.5em; padding: 12px; border: 1px solid rgba(0, 0, 0, 0.2); border-radius: 8px; font: 400 12px/1.6 var(--font-sans); text-align: center; }
+.mushaf-fix-word { font-family: "Noto Sans Arabic", "Geeza Pro", "Segoe UI", sans-serif; font-size: 18px; line-height: 2; }
+.mushaf-fixed { border-bottom: 2px dotted #1F7144; }
+.mushaf-ayah-lit { --ring: var(--tone); }
+.mushaf-ayah-lit circle { fill: var(--tone); }
+.mushaf-ayah-lit text { fill: #ffffff; }
+.mushaf-ayah-lit.mushaf-tone-2 text { fill: #1d1d1f; }
+/* Numaraların sığması için satır arası açılır */
+.mushaf-numbered { line-height: calc(1.75em + var(--hex) * 1.1); }
+.mushaf-zoom { line-height: calc(1.8em + var(--hex) * 4.3); padding-top: calc(var(--hex) * 1.1); }
+/* Numaralar sığmadığında ayet sonunda yazan, o ana kadarki toplam */
+.mushaf-running { margin-inline: 0.25em; font: 700 0.5em var(--font-sans); font-variant-numeric: tabular-nums; color: #0062cc; vertical-align: middle; }
+.mushaf-hex { overflow: visible; pointer-events: none; filter: drop-shadow(0 0 3px color-mix(in srgb, var(--tone) 50%, transparent)); }
+.mushaf-hex polygon { fill: #ffffff; stroke: var(--tone); stroke-width: 2; }
+.mushaf-hex text { font-family: var(--font-sans); font-weight: 700; fill: #1d1d1f; }
+.mushaf-hex-hover { z-index: 1; }
+.mushaf-hex-hover polygon { fill: var(--tone); }
+.mushaf-hex-hover text { fill: #ffffff; }
+.mushaf-hex-hover.mushaf-tone-2 text { fill: #1d1d1f; }
+.mushaf-frame { border-color: var(--tone); box-shadow: 0 0 14px color-mix(in srgb, var(--tone) 45%, transparent); }
+.mushaf-claim-selected, body.dark .mushaf-claim-selected { border-color: #007aff; }
+.mushaf-pager {
+  @apply flex items-center gap-1 h-control px-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-30;
+}
+.mushaf-pager:not(:disabled):hover { color: #007aff; }
