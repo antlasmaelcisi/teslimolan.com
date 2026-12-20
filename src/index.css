@@ -567,10 +567,8 @@ table td em {
 .mushaf-shadow { position: absolute; top: 0; bottom: 0; opacity: 0; will-change: transform, opacity; }
 .mushaf-shadow-left { background: linear-gradient(to left, rgba(0, 0, 0, 0.7), rgba(0, 0, 0, 0.25) 30%, transparent); }
 .mushaf-shadow-right { background: linear-gradient(to right, rgba(0, 0, 0, 0.7), rgba(0, 0, 0, 0.25) 30%, transparent); }
-/* Dönen yaprakta numaralar yerinde durur (sayfa açıldığında çoktan oradadır); hareket akıcı kalsın diye gölgesiz ve belirme hareketsiz çizilir */
+/* Numaralar sayfanın parçasıdır: yaprakla birlikte döner, altta kalan sayfadakiler yaprak üstüne inene kadar yerinde durur */
 .mushaf-leaf .mushaf-hex { filter: none; animation: none; transition: none; }
-/* Sayfa dönerken hiçbir numara görünmez: eski sayfanınkiler çevirme başlar başlamaz kaybolur, yenisi sayfa yerine oturduktan sonra belirir */
-.mushaf-turning .mushaf-hex { visibility: hidden; }
 .mushaf-text { font-family: "Noto Sans Arabic", "Geeza Pro", "Segoe UI", sans-serif; line-height: 2.05; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; }
 .mushaf-ayah { position: relative; display: inline-block; width: 1.45em; height: 1.45em; margin: 0 0.04em; vertical-align: -0.41em; line-height: 0; --ring: #1F7144; }
 .mushaf-ayah svg { display: block; width: 100%; height: 100%; overflow: visible; }

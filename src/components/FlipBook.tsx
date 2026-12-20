@@ -409,7 +409,7 @@ const FlipBook = ({ page, lastPage, onPageChange, renderPage, isDark, onOpen, ov
                       {double && <div ref={farShadowRef} className={`mushaf-shadow ${leafOnRight ? 'mushaf-shadow-left' : 'mushaf-shadow-right'}`} style={{ width: w * 0.4, left: leafOnRight ? w * 0.6 : w }} />}
                     </div>
                     {/* Üç boyutlu sahne yalnızca yaprak içindir; alttaki sayfaların yazısı net kalır */}
-                    <div aria-hidden="true" className="absolute inset-0 pointer-events-none" style={{ perspective: 2400 }}>
+                    <div aria-hidden="true" className="absolute inset-0 z-10 pointer-events-none" style={{ perspective: 2400 }}>
                       <div ref={leafRef} className="mushaf-leaf absolute top-0" style={{ left: w, width: 0, height: h, transformStyle: 'preserve-3d' }} />
                     </div>
                   </>
