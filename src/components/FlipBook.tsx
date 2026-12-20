@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { animate, useReducedMotion } from 'motion/react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react';
 import { createCurl, Curl } from '../lib/pageCurl';
 
 /*
@@ -14,7 +14,11 @@ interface FlipBookProps {
   onPageChange: (page: number) => void;
   renderPage: (page: number, width: number, height: number) => React.ReactNode;
   isDark: boolean;
+  onOpen: (pages: number[]) => void; // açık duran sayfalar; çevirme sürerken boş
+  overlay?: React.ReactNode; // kitabın üstünde duran altyazı
+  speed: number; // çevirme hızı (1: normal)
   zoomKey: React.Key; // değişince yakınlaştırma sıfırlanır
+  chapters: number[]; // surelerin başladığı sayfalar, sırayla
 }
 
 interface Turn {
@@ -34,9 +38,38 @@ const turnFaces = ({ from, to, forward }: Turn, double: boolean) => (
 );
 const SINGLE_ANGLE = 125; // tek sayfada yaprak bu açıya gelince gözden kaybolur
 const MAX_ZOOM = 4;
+const HOLD_DELAY_MS = 400; // basılı tutunca seri ilerleme bu kadar sonra başlar
+const HOLD_EVERY_MS = 170;
+
+// Düğme basılı tutuldukça işini yineler; her yinelemede o anki (en son çizimdeki) işi çalıştırır
+function useHold() {
+  const actions = useRef(new Map<string, () => void>());
+  const timer = useRef(0);
+  const stop = useCallback(() => { clearTimeout(timer.current); timer.current = 0; }, []);
+  useEffect(() => {
+    window.addEventListener('pointerup', stop);
+    window.addEventListener('pointercancel', stop);
+    window.addEventListener('blur', stop);
+    return () => {
+      stop();
+      window.removeEventListener('pointerup', stop);
+      window.removeEventListener('pointercancel', stop);
+      window.removeEventListener('blur', stop);
+    };
+  }, [stop]);
+  return (key: string, run: () => void) => {
+    actions.current.set(key, run);
+    const repeat = (wait: number) => { timer.current = window.setTimeout(() => { actions.current.get(key)?.(); repeat(HOLD_EVERY_MS); }, wait); };
+    return {
+      onPointerDown: (e: React.PointerEvent) => { if (e.button !== 0) return; stop(); run(); repeat(HOLD_DELAY_MS); },
+      onClick: (e: React.MouseEvent) => { if (e.detail === 0) run(); }, // klavyeyle basış
+      onContextMenu: (e: React.MouseEvent) => e.preventDefault(), // dokunmatikte uzun basış menü açmasın
+    };
+  };
+}
 const NO_ZOOM = { scale: 1, x: 0, y: 0, smooth: false };
 
-const FlipBook = ({ page, lastPage, onPageChange, renderPage, isDark, zoomKey }: FlipBookProps) => {
+const FlipBook = ({ page, lastPage, onPageChange, renderPage, isDark, onOpen, overlay, speed, zoomKey, chapters }: FlipBookProps) => {
   const stageRef = useRef<HTMLDivElement>(null);
   const leafRef = useRef<HTMLDivElement>(null);
   const pageEls = useRef(new Map<number, HTMLDivElement>());
@@ -47,6 +80,7 @@ const FlipBook = ({ page, lastPage, onPageChange, renderPage, isDark, zoomKey }:
   const controls = useRef<{ stop: () => void } | null>(null);
   const drag = useRef<{ x: number; toRight: boolean; turn: Turn | null } | null>(null);
   const reduceMotion = useReducedMotion();
+  const hold = useHold();
 
   const [size, setSize] = useState({ w: 0, h: 0, double: false });
   const { w, h, double } = size;
@@ -58,6 +92,10 @@ const FlipBook = ({ page, lastPage, onPageChange, renderPage, isDark, zoomKey }:
   const [turn, setTurn] = useState<Turn | null>(null);
   const [ready, setReady] = useState<Turn | null>(null);
   const current = anchor(shown);
+
+  useEffect(() => {
+    if (w) onOpen(turn ? [] : double ? [current, current + 1] : [current]);
+  }, [w, double, current, turn, onOpen]);
 
   useLayoutEffect(() => {
     const stage = stageRef.current;
@@ -119,12 +157,12 @@ const FlipBook = ({ page, lastPage, onPageChange, renderPage, isDark, zoomKey }:
       curl.current = null;
       host.replaceChildren();
     };
-  }, [ready, turn, paint, double, w, h, renderPage]); // çevirirken madde değişirse yaprak yenilenir
+  }, [ready, turn, paint, double, w, h, zoomKey]); // çevirirken madde değişirse yaprak yenilenir
 
   const settle = useCallback((t: Turn, complete: boolean) => {
     const end = complete ? 1 : 0;
     controls.current = animate(progress.current, end, {
-      duration: TURN_SECONDS * Math.max(0.35, Math.abs(end - progress.current)),
+      duration: (TURN_SECONDS / speed) * Math.max(0.35, Math.abs(end - progress.current)),
       ease: complete && progress.current === 0 ? [0.45, 0.05, 0.35, 1] : 'easeOut',
       onUpdate: v => paint(v, t),
       onComplete: () => {
@@ -134,7 +172,7 @@ const FlipBook = ({ page, lastPage, onPageChange, renderPage, isDark, zoomKey }:
         if (complete) setShown(t.to);
       },
     });
-  }, [paint]);
+  }, [paint, speed]);
 
   const begin = useCallback((target: number): Turn | null => {
     const to = anchor(target);
@@ -144,6 +182,16 @@ const FlipBook = ({ page, lastPage, onPageChange, renderPage, isDark, zoomKey }:
     setTurn(t);
     return t;
   }, [anchor, current, lastPage, turn]);
+
+  // Çevirme sürerken yeni bir sayfa istenirse süren çevirme hemen biter; ardından yeni sayfaya çevrilir
+  useEffect(() => {
+    if (!turn || drag.current?.turn || anchor(page) === turn.to || !controls.current) return;
+    controls.current.stop();
+    controls.current = null;
+    progress.current = 0;
+    setTurn(null);
+    setShown(turn.to);
+  }, [page, turn, anchor]);
 
   // Sayfa dışarıdan değişince (madde seçimi, sayfa kutusu, oklar) yaprağı çevir
   useEffect(() => {
@@ -156,10 +204,12 @@ const FlipBook = ({ page, lastPage, onPageChange, renderPage, isDark, zoomKey }:
 
   useEffect(() => () => controls.current?.stop(), []);
 
+  // Art arda basışlar beklemez: her basış, istenmiş son sayfadan (target) sayılır
+  const target = anchor(Math.min(lastPage, Math.max(1, page)));
   const go = useCallback((direction: 1 | -1) => {
-    const next = current + direction * step;
-    if (!turn && next >= 1 && next <= lastPage) onPageChange(next);
-  }, [current, step, lastPage, onPageChange, turn]);
+    const next = target + direction * step;
+    if (!drag.current?.turn && next >= 1 && next <= lastPage) onPageChange(next);
+  }, [target, step, lastPage, onPageChange]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -172,8 +222,8 @@ const FlipBook = ({ page, lastPage, onPageChange, renderPage, isDark, zoomKey }:
   }, [go]);
 
   // Komşu sayfalar boş anlarda birer birer gizlice hazırlanır; çevirme beklemeden başlar
-  const [warm, setWarm] = useState<{ pages: number[]; renderPage: typeof renderPage }>({ pages: [], renderPage });
-  const warmPages = warm.renderPage === renderPage ? warm.pages : [];
+  const [warm, setWarm] = useState<{ pages: number[]; key: React.Key }>({ pages: [], key: zoomKey });
+  const warmPages = warm.key === zoomKey ? warm.pages : [];
   useEffect(() => {
     if (!w || turn) return;
     const around = double
@@ -183,14 +233,14 @@ const FlipBook = ({ page, lastPage, onPageChange, renderPage, isDark, zoomKey }:
     const kept = warmPages.filter(p => wanted.includes(p));
     const missing = wanted.find(p => !kept.includes(p));
     if (!missing) return;
-    const add = () => setWarm({ pages: [...kept, missing], renderPage });
+    const add = () => setWarm({ pages: [...kept, missing], key: zoomKey });
     if (!window.requestIdleCallback) {
       const timer = setTimeout(add, 120);
       return () => clearTimeout(timer);
     }
     const idle = window.requestIdleCallback(add, { timeout: 1000 });
     return () => window.cancelIdleCallback(idle);
-  }, [w, turn, double, current, lastPage, renderPage, warm]);
+  }, [w, turn, double, current, lastPage, zoomKey, warm]);
 
   const bookWidth = w * (double ? 2 : 1);
 
@@ -281,13 +331,9 @@ const FlipBook = ({ page, lastPage, onPageChange, renderPage, isDark, zoomKey }:
     settle(t, complete);
   };
 
-  // Açık kitapta sayfalar cilde doğru alçalır: üst ve alt kenar ortada hafifçe içeri kıvrılır
-  const dip = Math.round(h * 0.011);
   const face = (p: number, side: 'left' | 'right') => {
-    const x = (part: number) => (side === 'right' ? w * part : w * (1 - part)); // 0: cilt, 1: dış kenar
-    const path = `M${x(1)},0 L${x(0.5)},0 C${x(0.2)},0 ${x(0.08)},${dip * 0.3} ${x(0)},${dip} L${x(0)},${h - dip} C${x(0.08)},${h - dip * 0.3} ${x(0.2)},${h} ${x(0.5)},${h} L${x(1)},${h} Z`;
     return (
-      <div className={`mushaf-paper mushaf-page-${side} absolute inset-0 overflow-hidden`} style={{ clipPath: `path('${path}')` }}>
+      <div className={`mushaf-paper mushaf-page-${side} absolute inset-0 overflow-hidden`}>
         {p >= 1 && p <= lastPage && renderPage(p, w, h)}
       </div>
     );
@@ -305,10 +351,13 @@ const FlipBook = ({ page, lastPage, onPageChange, renderPage, isDark, zoomKey }:
   const mounted = [...new Set([...visible, ...faces, ...warmPages])].filter(p => p >= 1 && p <= lastPage + 1).sort((a, b) => a - b);
   const leafOnRight = double && !!turn && !turn.forward;
 
-  // Okundukça sağdaki kâğıt destesi kalınlaşır, soldaki incelir
+  // Alttaki kâğıt destesi iki yanda eşit kalınlıkta görünür
   const { board, stack } = frameOf(double);
-  const read = current / lastPage;
-  const thick = (part: number) => Math.round(2 + (stack - 2) * part);
+  const edge = Math.round(stack * 0.5);
+
+  // Sonraki: açık sayfalardan sonra başlayan ilk sure. Önceki: açık sayfalardan önce başlayan son sure
+  const nextChapter = chapters.find(p => p >= target + step);
+  const previousChapter = [...chapters].reverse().find(p => p < target);
 
   const label = double ? `${current}–${Math.min(current + 1, lastPage)}` : `${current}`;
   const muted = isDark ? 'text-gray-400' : 'text-gray-700';
@@ -321,7 +370,7 @@ const FlipBook = ({ page, lastPage, onPageChange, renderPage, isDark, zoomKey }:
           role="group"
           aria-roledescription="kitap"
           aria-label={`Mushaf, sayfa ${label}`}
-          className={`mushaf-cover ${double ? 'mushaf-cover-double' : ''} relative mx-auto select-none ${zoomed ? (panning ? 'cursor-grabbing' : 'cursor-grab') : ''}`}
+          className={`mushaf-cover ${double ? 'mushaf-cover-double' : ''} ${turn ? 'mushaf-turning' : ''} relative mx-auto select-none ${zoomed ? (panning ? 'cursor-grabbing' : 'cursor-grab') : ''}`}
           style={{ width: bookWidth + (board + stack) * 2, height: h + board * 2 + 5, padding: `${board}px ${board + stack}px ${board + 5}px`, touchAction: zoomed ? 'none' : 'pan-y' }}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
@@ -329,7 +378,7 @@ const FlipBook = ({ page, lastPage, onPageChange, renderPage, isDark, zoomKey }:
           onPointerCancel={onPointerEnd}
           onDragStart={e => e.preventDefault()}
         >
-          <div aria-hidden="true" className="mushaf-stack" style={{ top: board + dip, bottom: board, left: board + stack - thick(1 - read), right: board + stack - thick(read) }} />
+          <div aria-hidden="true" className="mushaf-stack" style={{ top: board, bottom: board, left: board + stack - edge, right: board + stack - edge }} />
           {/* Yakınken taşan kısım gizlenir; tam boyda dönen yaprak çerçeveden taşabilir */}
           <div ref={windowRef} className={`relative ${turn && !zoomed ? '' : 'overflow-hidden'}`}>
             <div
@@ -368,15 +417,19 @@ const FlipBook = ({ page, lastPage, onPageChange, renderPage, isDark, zoomKey }:
               </div>
             </div>
           </div>
+          {overlay}
         </div>
       )}
 
-      <nav aria-label="Mushaf sayfaları" className={`mt-4 flex items-center justify-center gap-3 sm:gap-6 ${muted}`}>
-        {/* Mushaf sağdan sola okunur: sonraki sayfa soldadır */}
-        <button type="button" onClick={() => go(1)} disabled={current + step > lastPage} className="mushaf-pager">
+      <nav aria-label="Mushaf sayfaları" className={`mt-4 flex items-center justify-center gap-1 sm:gap-6 ${muted}`}>
+        {/* Mushaf sağdan sola okunur: sonraki sayfa ve sure soldadır */}
+        <button type="button" aria-label="Sonraki sure" title="Sonraki sure" {...hold('nextChapter', () => nextChapter && onPageChange(nextChapter))} disabled={!nextChapter} className="mushaf-pager">
+          <ChevronsLeft size={18} />
+        </button>
+        <button type="button" {...hold('next', () => go(1))} disabled={target + step > lastPage} className="mushaf-pager">
           <ChevronLeft size={18} /> Sonraki
         </button>
-        <label className="flex items-center gap-2 text-sm whitespace-nowrap">
+        <label className="flex items-center gap-1 sm:gap-2 text-sm whitespace-nowrap">
           <span className="sr-only">Sayfa</span>
           <input
             key={page}
@@ -390,12 +443,15 @@ const FlipBook = ({ page, lastPage, onPageChange, renderPage, isDark, zoomKey }:
               e.currentTarget.value = String(p);
               if (p !== page) onPageChange(p);
             }}
-            className={`w-16 h-control rounded-lg border text-center tabular-nums ${isDark ? 'bg-transparent border-white/10 text-white' : 'bg-white/60 border-gray-200 text-gray-900'}`}
+            className={`w-14 sm:w-16 h-control rounded-lg border text-center tabular-nums ${isDark ? 'bg-transparent border-white/10 text-white' : 'bg-white/60 border-gray-200 text-gray-900'}`}
           />
           / {lastPage}
         </label>
-        <button type="button" onClick={() => go(-1)} disabled={current - step < 1} className="mushaf-pager">
+        <button type="button" {...hold('previous', () => go(-1))} disabled={target - step < 1} className="mushaf-pager">
           Önceki <ChevronRight size={18} />
+        </button>
+        <button type="button" aria-label="Önceki sure" title="Önceki sure" {...hold('previousChapter', () => previousChapter && onPageChange(previousChapter))} disabled={!previousChapter} className="mushaf-pager">
+          <ChevronsRight size={18} />
         </button>
       </nav>
     </div>

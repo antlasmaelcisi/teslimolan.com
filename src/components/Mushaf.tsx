@@ -1,15 +1,28 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, Info, X } from 'lucide-react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronLeft, ChevronRight, Info, ListVideo, Pause, Play, RotateCcw, Square, Volume2, VolumeX, X } from 'lucide-react';
 import FlipBook from './FlipBook';
 import MushafPage from './MushafPage';
-import { CLAIMS, Claim, countClaim } from '../lib/claims';
+import Subtitle, { clearSide, Side } from './Subtitle';
+import ClaimInfo, { hasInfo } from './ClaimInfo';
+import { beatsOf, CLAIMS, Claim, countClaim, toneOf, VerseMarks } from '../lib/claims';
+import { tick } from '../lib/tick';
+import { narrationOf } from '../lib/narration';
+import { speak, tuneVoice } from '../lib/voice';
 import { FIXES, loadQuran, Sura } from '../lib/quran';
+import { layoutOf, pageAt } from '../lib/layout';
 
 // "KURAN: MUCİZENİN GÖRSEL SUNUMU" yazısındaki maddeleri gerçek metin üzerinde gösteren mushaf.
 // Adres: /mushaf?madde=1&sayfa=1 (yazıdaki düğmeler doğrudan bir maddeye bağlanabilir)
 const BLOG = { title: 'KURAN: MUCİZENİN GÖRSEL SUNUMU', path: '/kuran-mucizenin-gorsel-sunumu' };
 
-const LAST_PAGE = 604;
+// Oynatırken sayfayı çevirmeden önceki ve yeni sayfadaki ilk sayımdan önceki bekleme (ms)
+const TURN_MS = 800;
+const OPENED_MS = 400;
+const SPEEDS = [1, 2, 4];
+const NORMAL_TURN_MS = 1100; // FlipBook'un 1× çevirme süresi
+const BREATH_MS = 150; // iki cümle arası
+const NEXT_CLAIM_MS = 2000; // tümü oynarken biten maddeyle sonraki arası; numaralar bu sürede yanıp söner
+const READ_INFO_MS = 10000; // tümü oynarken sayımı olmayan maddenin açıklamasında beklenen süre
 const FONT_URL = 'https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@400&display=swap';
 
 // Sayfa adreste yoksa (null), maddenin sayımının başladığı sayfa açılır
@@ -17,13 +30,13 @@ const readParams = () => {
   const q = new URLSearchParams(window.location.search);
   const claim = CLAIMS.find(c => c.id === Number(q.get('madde'))) ?? CLAIMS[0];
   const page = Math.floor(Number(q.get('sayfa')));
-  return { claim: claim.id, page: page >= 1 && page <= LAST_PAGE ? page : null };
+  return { claim: claim.id, page: page >= 1 ? page : null };
 };
 
 const Source = ({ className }: { className: string }) => (
   <p className={`text-xs ${className}`}>
     Bu mushaf, <a className="underline" href="https://tanzil.net" target="_blank" rel="noopener noreferrer">Tanzil</a> Uthmani metninden hazırlanmış ve değiştirilmiştir:
-    altı noktalı {FIXES.length} kelimenin yazımı <a className="underline" href="https://submission.org/QI" target="_blank" rel="noopener noreferrer">submission.org</a>'a göre düzeltilmiş, 9:128-129 çıkarılmıştır.
+    altı noktalı {FIXES.length} kelime Reşad Halife'nin kitabındaki gibi yazılmış, 9:128-129, bölüm ve secde işaretleri çıkarılmıştır.
   </p>
 );
 
@@ -35,7 +48,50 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
 
   const claim = CLAIMS.find(c => c.id === claimId)!;
   const result = useMemo(() => (quran ? countClaim(claim, quran) : null), [quran, claim]);
-  const page = chosenPage ?? result?.pages[0] ?? 1;
+  const lastPage = quran ? layoutOf(quran).length : 1;
+  const chapters = useMemo(() => (quran ? [...new Set(quran.map(s => s.page))] : []), [quran]);
+  const page = Math.min(chosenPage ?? result?.pages[0] ?? 1, lastPage);
+
+  // Adım adım sayım: step tamamlanan adım sayısı; null ise bütün sayım birden görünür
+  const [step, setStep] = useState<number | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [playingAll, setPlayingAll] = useState(false); // bütün maddeler art arda oynar
+  const [speed, setSpeed] = useState(1);
+  const [openPages, setOpenPages] = useState<number[]>([]);
+  const [turnWait, setTurnWait] = useState(0); // seri sayımda sayfa çevrilip numara beklenirken saat yeniden kurulur
+  const steps = useMemo(() => (quran && result ? beatsOf(claim, result, quran) : []), [quran, result, claim]);
+  // Seslendirme: en son gelen cümle (line) okunup bitene (readLine) kadar sıradaki adım bekler
+  const lines: Map<number, string> = useMemo(() => (import.meta.env.DEV && result && steps.length ? narrationOf(claim, result, steps.length) : new Map<number, string>()), [claim, result, steps]);
+  const line = step !== null ? Array.from(lines.keys()).filter(at => at < step).pop() : undefined;
+  const [readLine, setReadLine] = useState<number>();
+  const [silent, setSilent] = useState(false);
+  const stepShown = useRef({ step: 0, at: 0 }); // son adımın ekrana geldiği an
+  const series = useRef({ step: 0, next: -1, at: 0, turned: false }); // seri sayımın saati: step'ten sonraki adımın zamanı; turned: son adım sayfa çevirdi
+  const isReading = line !== undefined && line !== readLine;
+  // Son adımdan sonra (tümü oynarken sonraki maddeye geçilmeden önce de) sayım bitmiş sayılır
+  const reached = step === null || step === steps.length ? Infinity : step ? steps[step - 1].to : 0;
+  // Her sayfadaki ilk ve son birim: sayım yalnızca o an sayılan sayfayı yeniden çizer
+  const spans = useMemo(() => {
+    const map = new Map<number, { first: number; last: number }>();
+    result?.units.forEach((u, i) => {
+      const span = map.get(u.page);
+      if (span) span.last = i + 1;
+      else map.set(u.page, { first: i + 1, last: i + 1 });
+    });
+    return map;
+  }, [result]);
+  // Maddenin açıklaması kitabın üstünde açılır; sayımı olmayan maddede kendiliğinden görünür
+  const [infoOpen, setInfoOpen] = useState(!!claim.info);
+  const stopPlay = () => { setPlaying(false); setStep(null); setReadLine(undefined); };
+
+  // Seslendirme her hızda normal okunur; hız seçimi yalnızca sayımı ve sayfa çevirmeyi hızlandırır
+  useEffect(() => { if (import.meta.env.DEV) tuneVoice(1, silent); }, [silent]);
+
+  // Duraklatılan cümle, devam edince baştan okunur
+  useEffect(() => {
+    if (!import.meta.env.DEV || !playing || !isReading) return;
+    return speak(lines.get(line!)!, () => setReadLine(line));
+  }, [playing, isReading, line, lines]);
 
   const load = () => {
     setFailed(false);
@@ -57,6 +113,9 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
       const p = readParams();
       setClaimId(p.claim);
       setPage(p.page);
+      setInfoOpen(!!CLAIMS.find(c => c.id === p.claim)?.info);
+      stopPlay();
+      setPlayingAll(false);
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
@@ -67,13 +126,137 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
     setClaimId(nextClaim);
     window.history.replaceState({}, '', `/mushaf?madde=${nextClaim}&sayfa=${nextPage}`);
   }, []);
-  const changePage = useCallback((p: number) => go(p, claimId), [go, claimId]);
+  // Okuyucu sayfayı kendisi değiştirirse oynatma durur
+  const changePage = useCallback((p: number) => {
+    setPlaying(false);
+    setStep(s => (s === steps.length ? null : s)); // biten oynatmanın altyazısı kalkar
+    go(p, claimId);
+  }, [go, claimId, steps.length]);
+
+  // Sıradaki birim açık sayfalardaysa sayılır; değilse önce sayfası açılır, sayım açılmasını bekler
+  const next = playing && step !== null ? steps[step] : undefined;
+  useEffect(() => {
+    if (!playing || step === null) return;
+    if (stepShown.current.step !== step) stepShown.current = { step, at: performance.now() };
+    if (isReading) return;
+    if (!next) {
+      if (!playingAll) { setPlaying(false); return; }
+      const hold = line === step - 1 ? 0 : steps[step - 1]?.hold ?? 0;
+      const timer = setTimeout(playNextClaim, Math.max(NEXT_CLAIM_MS, hold) / speed);
+      return () => clearTimeout(timer);
+    }
+    // Seri sayım kendi saatiyle ilerler, sayfanın açılmasını beklemez; geride kalsa da adım atlamaz, her numara belirir
+    const before = steps[step - 1];
+    if (next.turn && before?.turn) {
+      const now = performance.now();
+      const clock = series.current;
+      if (clock.step !== step) {
+        const wasRead = line === step - 1;
+        const from = clock.next === step && !before.hold && !wasRead && now - clock.at < 500 ? clock.at : now;
+        series.current = { step, next: -1, at: from + Math.max(next.ms, wasRead ? BREATH_MS : before.hold ?? 0) / speed, turned: false };
+      }
+      const timer = setTimeout(() => {
+        const to = step + 1;
+        // Sıradaki birim kapalı sayfadaysa önce yalnızca sayfa çevrilir; çevirme bitince sayfa adımın süresi kadar
+        // boş bekler, numara ondan sonra belirir. Eski sayfanın numaraları çevirmeyle birlikte kaybolur.
+        if (!openPages.includes(next.page) && !series.current.turned) {
+          series.current = { step, next: -1, at: performance.now() + ((next.turn ?? 0) + next.ms) / speed, turned: true };
+          setPage(next.page);
+          setTurnWait(n => n + 1);
+          return;
+        }
+        series.current = { step: -1, next: to, at: series.current.at, turned: false };
+        setStep(to);
+      }, series.current.at - now);
+      return () => clearTimeout(timer);
+    }
+    const isOpen = openPages.includes(next.page);
+    const counted = steps[step - 1];
+    const opened = isOpen && (!counted || !openPages.includes(counted.page));
+    const wait = !isOpen ? Math.max(TURN_MS, counted?.hold ?? 0) : opened ? OPENED_MS : next.ms;
+    // Okunan cümlenin süresi adımın süresinden düşülür; arada yalnızca kısa bir nefes kalır
+    const spoken = step > 0 && line === step - 1 && !opened ? performance.now() - stepShown.current.at : 0;
+    const timer = setTimeout(() => (isOpen ? setStep(step + 1) : go(next.page, claimId)), spoken ? Math.max(BREATH_MS, wait / speed - spoken) : wait / speed);
+    return () => clearTimeout(timer);
+  }, [playing, step, next, steps, openPages, speed, go, claimId, isReading, line, playingAll, turnWait]);
+
+  // Sayımı olmayan maddede açıklama okunacak kadar beklenir
+  useEffect(() => {
+    if (!playingAll || !result || steps.length) return;
+    const timer = setTimeout(playNextClaim, READ_INFO_MS / speed);
+    return () => clearTimeout(timer);
+  }, [playingAll, result, steps, speed]);
+
+  // Altyazı sıradaki sayımın önünden çekilir
+  const [side, setSide] = useState<Side>('bottom');
+  useLayoutEffect(() => {
+    if (step === null) setSide('bottom');
+    else if (next) setSide(clearSide(side, next, steps[step - 1]));
+  }, [step, next, openPages]);
+
+  // Seri sayım adresi her adımda değiştirmez (tarayıcılar sınırlar); durunca son sayfa yazılır
+  useEffect(() => {
+    if (!playing && step !== null && chosenPage) go(chosenPage, claimId);
+  }, [playing]);
+
+  // Yeni birim sayılınca minik bir ses
+  const playedStep = useRef(0);
+  useEffect(() => {
+    if (!step) playedStep.current = 0;
+    if (!playing || !step) return;
+    if (silent) { playedStep.current = step; return; }
+    for (let at = playedStep.current < step ? playedStep.current : step - 1; at < step; at++) {
+      const { to, turn, ms } = steps[at];
+      if (to > (steps[at - 1]?.to ?? 0)) tick(result?.legend?.units[to - 1] ?? toneOf(to), turn ? ms / speed / 1000 : undefined);
+    }
+    playedStep.current = step;
+  }, [step]);
 
   // Dar ekranda kitap maddelerin altında kalır; madde seçilince kitaba kaydır
   const bookRef = useRef<HTMLDivElement>(null);
-  const selectClaim = (c: Claim) => {
-    go(countClaim(c, quran!).pages[0], c.id);
+  const showBook = () => {
     if (window.innerWidth < 1024) requestAnimationFrame(() => bookRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+  };
+  const playClaim = (c: Claim) => {
+    const target = countClaim(c, quran!);
+    const beats = beatsOf(c, target, quran!);
+    setInfoOpen(!beats.length);
+    setReadLine(undefined);
+    setStep(beats.length ? 0 : null);
+    setPlaying(beats.length > 0);
+    go(beats[0]?.page ?? target.pages[0], c.id);
+  };
+  const playNextClaim = () => {
+    const c = CLAIMS[CLAIMS.indexOf(claim) + 1];
+    if (c) playClaim(c);
+    else { setPlaying(false); setPlayingAll(false); }
+  };
+  const togglePlayAll = () => {
+    setPlayingAll(!playingAll);
+    if (playingAll) { stopPlay(); return; }
+    playClaim(CLAIMS[0]);
+    showBook();
+  };
+  const selectClaim = (c: Claim) => {
+    if (playingAll) { playClaim(c); showBook(); return; } // sıra seçilen maddeden sürer
+    stopPlay();
+    setInfoOpen(!!c.info);
+    go(countClaim(c, quran!).pages[0], c.id);
+    showBook();
+  };
+  const restart = () => {
+    setInfoOpen(false);
+    setReadLine(undefined);
+    setStep(0);
+    setPlaying(true);
+    go(steps[0].page, claimId);
+    showBook();
+  };
+  const togglePlay = () => {
+    setInfoOpen(false);
+    if (playing) setPlaying(false);
+    else if (step === null || step >= steps.length) restart();
+    else { setPlaying(true); showBook(); }
   };
 
   // Seçili madde listede görünür kalsın
@@ -96,12 +279,28 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
     if (next) changePage(next);
   };
 
+  const seriesTurn = step !== null && (playing || step === steps.length) ? steps[step - 1]?.turn : undefined;
+  const turnSpeed = (playing ? speed : 1) * (seriesTurn ? NORMAL_TURN_MS / seriesTurn : 1);
+
+  // Tek ayete bakılan adımda yalnızca o ayetin harfi renkli ve kendi içinde numaralıdır
+  const focus = step ? steps[step - 1]?.scene?.focus : undefined;
+  const focused = useMemo(() => {
+    const letters = focus && result?.verses.get(focus.verse)?.letters;
+    if (!letters) return undefined;
+    const own = Array.from(letters).filter(([, mark]) => mark.tone === focus.tone).map(([index, mark], i) => [index, { tone: mark.tone, n: i + 1 }] as const);
+    return new Map<string, VerseMarks>([[focus.verse, { letters: new Map(own) }]]);
+  }, [focus, result]);
+
   const renderPage = useCallback(
-    (p: number, width: number, height: number) =>
-      quran && result && (
-        <MushafPage quran={quran} page={p} claimId={claimId} width={width} height={height} verses={result.verses} suras={result.suras} zoom={result.zoom} />
-      ),
-    [quran, result, claimId],
+    (p: number, width: number, height: number) => {
+      const span = spans.get(p);
+      // Sayım sonraki sayfalara geçse de bu sayfanın numaraları görünür kalır; ancak sayım bitince yanıp sönmeye başlar
+      const upTo = focused || !span || reached === Infinity ? Infinity : reached > span.last ? span.last : reached < span.first ? (step === 0 ? -1 : 0) : reached; // sunuş okunurken (-1) hiçbir işaret görünmez
+      return quran && result && (
+        <MushafPage quran={quran} page={p} claimId={claimId} width={width} height={height} verses={focused ?? result.verses} suras={result.suras} upTo={upTo} gap={!!claim.gap} />
+      );
+    },
+    [quran, result, claimId, claim, spans, reached, step === 0, focused],
   );
 
   const muted = isDark ? 'text-gray-400' : 'text-gray-500';
@@ -125,68 +324,78 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
 
   const field = `w-full h-control px-2 rounded-lg border text-sm ${isDark ? 'bg-[#2c2c2e] border-white/10 text-white' : 'bg-white border-gray-200 text-gray-900'}`;
   const matches = result.total === claim.expected;
+  const counting = step !== null && step < steps.length; // sayım yarıda: sonuç henüz söylenmez
+  const counted = counting ? Math.floor(reached / (result.per ?? 1)) : result.total;
+  const countsTotal = !!result.table || result.units.length === result.total * (result.per ?? 1); // değilse sonuç, sayılan yerlerden ayrıca hesaplanır
+  const lastCounted = step ? steps[step - 1] : undefined;
   const gap = (total: number) => {
     const d = Math.round((total - claim.expected) * 100) / 100;
     return d ? `fark ${d > 0 ? '+' : '−'}${Math.abs(d)}` : 'fark yok';
   };
+
+  const toggleInfo = () => {
+    setPlaying(false);
+    setInfoOpen(!infoOpen);
+    if (!infoOpen) showBook();
+  };
+  const info = hasInfo(claim, result);
+  const playLabel = playing ? 'Durdur' : counting ? 'Devam et' : step === null ? 'Sayımı oynat' : 'Yeniden oynat';
+  const player = (steps.length > 0 || info) && (
+    <div className="flex items-center gap-2">
+      {steps.length > 0 && <button type="button" aria-label={playLabel} title={playLabel} onClick={togglePlay} className="blogger-btn-primary flex items-center gap-2">
+        {playing ? <Pause size={16} /> : <Play size={16} />}
+        {/* Dar ekranda sayım sürerken yalnızca simge: yer bilgisine alan kalsın */}
+        <span className={counting ? 'hidden sm:inline' : ''}>{playLabel}</span>
+      </button>}
+      {counting && (
+        <button type="button" aria-label={`Oynatma hızı: ${speed} kat`} title="Oynatma hızı" onClick={() => setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length])} className={`mushaf-pager shrink-0 tabular-nums font-bold ${muted}`}>{speed}×</button>
+      )}
+      {counting && (
+        <button type="button" aria-label="Baştan başlat" title="Baştan başlat" onClick={restart} className={`mushaf-pager shrink-0 ${muted}`}><RotateCcw size={18} /></button>
+      )}
+      {step !== null && (
+        <button type="button" aria-label={silent ? 'Sesi aç' : 'Sesi kapat'} title={silent ? 'Sesi aç' : 'Sesi kapat'} onClick={() => setSilent(!silent)} className={`mushaf-pager shrink-0 ${muted}`}>{silent ? <VolumeX size={18} /> : <Volume2 size={18} />}</button>
+      )}
+      {info && (
+        <button type="button" aria-label="Açıklama" title="Açıklama" aria-expanded={infoOpen} onClick={toggleInfo} className={`mushaf-pager shrink-0 ${infoOpen ? 'text-[#007aff]' : muted}`}><Info size={18} /></button>
+      )}
+    </div>
+  );
+  // Son sayılan yer: "Sure 2: El-Bakara 45"
+  const progress = lastCounted?.label ?? 'Sayım başlıyor';
+
+  const overlay = infoOpen && info ? (
+    <ClaimInfo
+      key={claimId}
+      claim={claim}
+      result={result}
+      unfixed={result.unfixed === undefined ? undefined : `Yazım düzeltilmeseydi ${result.unfixed} (${gap(result.unfixed)})`}
+      onFix={fix => {
+        const verse = quran[fix.sura - 1].verses.find(v => v.ayah === fix.ayah)!;
+        changePage(pageAt(verse, verse.text.split(' ').indexOf(fix.to)));
+      }}
+      onVerse={(sura, ayah) => changePage(pageAt(quran[sura - 1].verses.find(v => v.ayah === ayah)!, 0))}
+      onClose={() => setInfoOpen(false)}
+    />
+  ) : lastCounted?.scene && <Subtitle scene={lastCounted.scene} speed={speed} side={side} />;
 
   const details = (
     <div className="px-5 pb-4 space-y-3">
       {!claim.info && (
         <>
           <div className="flex flex-wrap items-baseline gap-x-2">
-            <span className={`text-2xl font-bold tabular-nums tracking-tight ${strong}`}>{result.total}</span>
-            <span className={`text-sm ${muted}`}>{claim.unit}{result.total % 19 === 0 && ` (19×${result.total / 19})`}</span>
+            <span className={`text-2xl font-bold tabular-nums tracking-tight ${strong}`}>{counted}</span>
+            <span className={`text-sm ${muted}`}>{counting && !countsTotal ? 'işaretli yer' : claim.unit}{!counting && result.total % 19 === 0 && ` (19×${result.total / 19})`}</span>
           </div>
-          <p className={`flex items-center gap-1 text-sm font-medium ${matches ? (isDark ? 'text-[#34c759]' : 'text-[#1F7144]') : 'text-[#ff3b30]'}`}>
+          {counting ? <p className={`text-sm font-medium ${strong}`}>{progress}</p> : <p className={`flex items-center gap-1 text-sm font-medium ${matches ? (isDark ? 'text-[#34c759]' : 'text-[#1F7144]') : 'text-[#ff3b30]'}`}>
             {matches ? <Check size={16} className="shrink-0" /> : <X size={16} className="shrink-0" />}
-            {matches ? 'Blogdaki sayıyla aynı' : `Blogdaki sayı ${claim.expected} (${gap(result.total)})`}
-          </p>
-          {result.unfixed !== undefined && (
-            <p className={`text-sm ${muted}`}>Yazım düzeltilmeseydi {result.unfixed} ({gap(result.unfixed)})</p>
-          )}
+            {matches ? (result.table ? "Reşad Halife'nin sayımıyla aynı" : 'Blogdaki sayıyla aynı') : `${result.table ? "Reşad Halife'nin sayımı" : 'Blogdaki sayı'} ${claim.expected} (${gap(result.total)})`}
+          </p>}
+          {result.table && !counting && <p className={`text-sm ${muted}`}>Reşad Halife'nin tablosuyla {new Set(result.table.diffs.map(d => d.ayah)).size} ayette fark var. Çalışmalar sürüyor.</p>}
+          {player}
         </>
       )}
-      {result.rows.length > 0 && (
-        <dl className={`text-sm tabular-nums ${strong}`}>
-          {result.rows.map(row => (
-            <div key={row.label} className="flex items-center justify-between gap-3 py-1">
-              <dt>{row.label}</dt>
-              <dd className="text-right">{row.value}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-      {result.fixes.length > 0 && (
-        <div className={`text-sm ${strong}`}>
-          <p className="font-bold">Düzeltilen yazım</p>
-          <ul>
-            {result.fixes.map((fix, i) => (
-              <li key={i} className="py-2">
-                <button type="button" className="w-full text-left" onClick={() => changePage(quran[fix.sura - 1].verses.find(v => v.ayah === fix.ayah)!.page)}>
-                  <span className="flex items-baseline justify-between gap-3">
-                    <span className="underline tabular-nums">{fix.sura}:{fix.ayah}</span>
-                    <span dir="rtl" lang="ar" className="mushaf-fix-word"><s className={muted}>{fix.from}</s> ← {fix.to}</span>
-                  </span>
-                  <span className={`block text-xs leading-relaxed ${muted}`}>{fix.reason}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {claim.note && (
-        <p className={`flex gap-2 text-xs leading-relaxed ${muted}`}>
-          <Info size={16} className="shrink-0" />
-          <span>
-            {claim.note}
-            {claim.source && <> <a className="underline" href={claim.source} target="_blank" rel="noopener noreferrer">Kaynak: submission.org</a></>}
-          </span>
-        </p>
-      )}
-      {result.running && (
-        <p className={`text-xs leading-relaxed ${muted}`}>Ayet sonundaki küçük sayı, oraya kadarki toplamdır. Bir harfin sıra numarası, üzerine gelince ya da dokununca görünür.</p>
-      )}
+      {claim.info && player}
       {result.pages.length > 1 && (
         <div className="flex items-center gap-1">
           <button type="button" aria-label="Önceki işaretli sayfa" title="Önceki işaretli sayfa" onClick={() => jump(-1)} className={`mushaf-pager shrink-0 ${muted}`}><ChevronLeft size={18} /></button>
@@ -205,6 +414,14 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
       <aside className="lg:w-80 shrink-0 space-y-4">
         <a href={BLOG.path} className={`block ${card} px-5 py-4 text-base font-bold tracking-tight ${strong}`}>{BLOG.title}</a>
 
+        {/* Seslendirme gibi yalnızca geliştirme sunucusunda görünür */}
+        {import.meta.env.DEV && (
+          <button type="button" onClick={togglePlayAll} className="blogger-btn-primary w-full flex items-center justify-center gap-2">
+            {playingAll ? <Square size={16} /> : <ListVideo size={16} />}
+            {playingAll ? `Tümünü bitir (${claimId} / ${CLAIMS.length})` : `${CLAIMS.length} maddeyi baştan sona oynat`}
+          </button>
+        )}
+
         {/* Dar ekran: açılır liste ve yalnızca seçili madde */}
         <div className="lg:hidden space-y-3">
           <select aria-label="Sayımı gösterilecek madde" value={claimId} onChange={e => selectClaim(CLAIMS.find(c => c.id === Number(e.target.value))!)} className={field}>
@@ -216,7 +433,7 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
           </div>
         </div>
 
-        <div ref={listRef} data-lenis-prevent className="hidden lg:block space-y-3 overflow-y-auto overscroll-contain max-h-[calc(100vh-15rem)] min-h-80 pr-2 -mr-2" role="group" aria-label="Sayımı gösterilecek madde">
+        <div ref={listRef} data-lenis-prevent className="hidden lg:block space-y-3 overflow-y-auto overscroll-contain max-h-[calc(100vh-18rem)] min-h-80 pr-2 -mr-2" role="group" aria-label="Sayımı gösterilecek madde">
           {CLAIMS.map(c => (
             <div key={c.id} data-selected={c.id === claimId ? '' : undefined} className={`${card} overflow-hidden transition-colors duration-300 ${c.id === claimId ? 'mushaf-claim-selected' : ''}`}>
               <button
@@ -235,7 +452,15 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
       </aside>
 
       <div ref={bookRef} className="flex-1 min-w-0 scroll-mt-20">
-        <FlipBook page={page} lastPage={LAST_PAGE} onPageChange={changePage} renderPage={renderPage} isDark={isDark} zoomKey={claimId} />
+        {/* Dar ekranda maddeler yukarıda kalır; düğme ve sayı kitabın hemen üstünde durur */}
+        {step !== null && player && (
+          <div className="lg:hidden mb-3 flex items-center justify-between gap-2">
+            {player}
+            <p className={`min-w-0 truncate text-right text-xs leading-4 ${strong}`}><span className="block text-sm leading-4 font-bold tabular-nums">{counted}</span>{progress}</p>
+          </div>
+        )}
+        {/* Açıklama açıkken altyazının yerini alır */}
+        <FlipBook page={page} lastPage={lastPage} onPageChange={changePage} renderPage={renderPage} isDark={isDark} onOpen={setOpenPages} overlay={overlay} speed={turnSpeed} zoomKey={claimId} chapters={chapters} />
         <Source className={`lg:hidden mt-4 text-center ${isDark ? 'text-gray-400' : 'text-gray-600'}`} />
       </div>
     </div>

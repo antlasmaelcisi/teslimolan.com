@@ -3,17 +3,20 @@
  * expected: blogdaki sayı. Sayfada görünen sayı ise her zaman mushaf metninden hesaplanır;
  * ikisi farklıysa sonuç blogdakine uydurulmaz, fark olduğu gibi gösterilir.
  */
+import { RESAD } from '../data/resad';
 import { FIXES, Fix, isLooseHamza, lettersOnly, splitLetters, splitWords, verseKey, withoutFixes } from './quran';
+import { pageAt } from './layout';
 import type { Sura, Verse } from './quran';
 
-// Bir sayfada bundan çok işaret varsa numaralar birbirini örter: o zaman harfler yalnızca
-// parlar, numara harfin üzerine gelince çıkar, ayet sonunda o ana kadarki toplam yazar.
-export const MAX_NUMBERS = 60;
-
-export interface Mark { n?: number; tone?: number }
+// n: sıra numarası; unit: birden çok kelimelik birimin numarasız parçalarının ait olduğu sıra;
+// value: altıgende sıra numarası yerine yazan değer (ebced, geçiş sayısı)
+export interface Mark { n?: number; tone?: number; unit?: number; value?: number }
 
 // Blogdaki dörtlü renk örüntüsü: mavi, kırmızı, sarı, yeşil; sıra numarasıyla ilerler (1 mavi, 2 kırmızı … 5 yine mavi)
 export const toneOf = (n: number) => (n - 1) % 4;
+// Birden çok belirli harfi (ya da kelimeyi) sayan maddelerde ise her harfin kendi rengi vardır: Ha mavi, Mim kırmızı;
+// sıra aynıdır, beşinci harf mordur. units: sayılan her birimin rengi
+export interface Legend { labels: string[]; units: number[] }
 export interface VerseMarks {
   letters?: Map<number, Mark>; // ayetteki harf sırası
   words?: Map<number, Mark>; // ayetteki kelime sırası (boşlukla ayrılan parça)
@@ -29,11 +32,42 @@ export interface Result {
   suras: Map<number, number>;
   places: Place[];
   pages: number[]; // işaretli sayfalar, sayım sırasıyla
-  zoom: boolean;
   fixes: Fix[]; // bu sayımı etkileyen yazım düzeltmeleri
   unfixed?: number; // düzeltmeler olmasaydı çıkacak sayı
-  running: boolean; // numaraları sığmadığı için ara toplam gösterilen sayfası var
+  per?: number; // sayılan bir birimin kaç işaretli yerden oluştuğu (52: Başlangıç Seti ve ifade)
+  units: (Verse | Sura)[]; // sayılan her birimin yeri, sayım sırasıyla
+  legend?: Legend; // harflerin sabit rengi varsa
+  table?: Table; // mushaftaki sayım Reşad'ın ayet ayet tablosuyla karşılaştırılıyorsa
 }
+// Reşad'ın tablosunun mushaftaki sayımla ayet ayet karşılaştırması
+export interface Diff { sura: number; ayah: number; label: string; tone: number; table: number; mushaf: number }
+export interface Table {
+  resad: number[]; // Reşad'ın tablosundaki harf toplamları
+  diffs: Diff[]; // farklı çıkan her ayet ve harf
+}
+// Oynatırken gösterilen altyazı. Üst satırda o anki işlem (terms = result, işareti op ya da +), alt satırda
+// biriken toplamlar (totals = grand) durur; tally yan yana ilerleyen sayaçlardır; "from" rakamın sayfada geldiği yerdir.
+export interface Term { id: string; value: number | string; label?: string; tone?: number; from?: { part: 'sura' | 'ayah' | 'word'; verse: string; n?: number } | { part: 'source'; key: string } }
+// Mushafta yazmayan bilginin (ebced) altyazının üstündeki ayrı paneli; rakamlar buradan da uçar.
+// key, Term.from'daki key ile eşleşir; total harflerin toplamıdır.
+export interface Source { title: string; cells: { key: string; char: string; value: number; lit: boolean }[]; total?: number }
+// focus: sayfada yalnızca bu ayetin bu harfi renkli kalır; heading: sayaç şeridinde neyin, nerede sayıldığı
+export interface Scene { text: string; terms?: Term[]; op?: string; result?: Term; totals?: Term[]; grand?: Term; tally?: { label: string; value: number | string; tone?: number }[]; source?: Source; focus?: { verse: string; tone: number }; heading?: string }
+
+// Oynatmanın bir adımı: "to" numarasına kadar olan birimler, önceki adımdan "ms" sonra sayılır
+export interface Beat {
+  to: number;
+  page: number;
+  ms: number;
+  label: string;
+  scene?: Scene;
+  hold?: number; // sayfa çevrilmeden önce en az bu kadar beklenir
+  turn?: number; // seri sayım: sayı sayfayı beklemez, kitap bu sürede (ms) çevirerek yetişir
+}
+
+// Sayıları Reşad'ın tablosundan gösterilen madde
+export interface PartialCount { sura: number; set: string[] }
+export const listOf = (names: string[]) => names.join(', ').replace(/, ([^,]*)$/, ' ve $1');
 export interface Claim {
   id: number;
   text: string;
@@ -41,9 +75,11 @@ export interface Claim {
   unit: string;
   note?: string;
   fixed?: number[]; // yazım düzeltmeleri bu sayımı etkileyen sureler
-  source?: string; // düzeltmenin ya da sayım kuralının kaynağı
   info?: boolean; // sayım değil, metinde gösterilen bir bilgi
+  partial?: PartialCount; // mushaftaki sayımı Reşad'ın tablosuyla her ayette aynı çıkmayan madde
   count: (q: Sura[]) => Draft;
+  gap?: boolean; // Sure 9'un başında Besmele'nin bulunmadığı yer boş çerçeveyle gösterilir
+  story?: (r: Result, q: Sura[]) => Beat[]; // sayımı kendi sahnesiyle anlatan maddeler
 }
 
 // Harf kümeleri. Blogun tablolarındaki gibi: ى ve ئ "Ya", ة "He" sayılır.
@@ -79,9 +115,12 @@ class Draft {
   rows: Row[] = [];
   verses = new Map<string, VerseMarks>();
   suras = new Map<number, number>();
-  zoom = false;
-  private marked: Verse[] = [];
+  legend?: Legend;
+  table?: Table;
+  private spots: { verse: Verse; page: number }[] = []; // işaretlerin yeri
   private next = 1;
+  private units: (Verse | Sura)[] = [];
+  private per?: number;
 
   constructor(private quran: Sura[]) {}
 
@@ -90,9 +129,29 @@ class Draft {
     if (!m) {
       m = {};
       this.verses.set(verseKey(v), m);
-      this.marked.push(v);
     }
     return m;
+  }
+
+  // Maddede sayılan harf ya da kelimeler; birden çoksa her biri baştan sona aynı renkte kalır
+  colorBy(labels: string[]) {
+    if (labels.length > 1) this.legend = { labels, units: [] };
+    return this;
+  }
+
+  // Sıradaki birimin rengi
+  private tone(label?: string) {
+    if (!this.legend || !label) return toneOf(this.next);
+    const tone = this.legend.labels.indexOf(label);
+    this.legend.units.push(tone);
+    return tone;
+  }
+
+  // İşaretin sayfasını not eder; ayet iki sayfaya bölünmüşse kelimenin durduğu sayfa geçerlidir
+  private spot(v: Verse, token: number, size = 1): Verse {
+    const page = pageAt(v, token);
+    this.spots.push({ verse: v, page });
+    return page === v.page ? v : { ...v, page };
   }
 
   // Verilen ayetlerde istenen harfleri (verilmezse bütün harfleri) sayar
@@ -100,20 +159,39 @@ class Draft {
     const counts = new Map<string, number>();
     verses.forEach(v => {
       let i = 0;
-      splitLetters(v.text).forEach(word => word.letters.forEach(letter => {
+      splitLetters(v.text).forEach((word, w) => word.letters.forEach(letter => {
         const index = i++;
         const char = isLooseHamza(letter) ? 'ء' : letter[0];
         if (!keys && isLooseHamza(letter)) return;
         const key = keys && Array.from(keys).find(k => LETTERS[k].chars.includes(char));
         if (keys && !key) return;
         const m = this.at(v);
-        (m.letters ??= new Map()).set(index, { n: this.next, tone: toneOf(this.next++) });
+        (m.letters ??= new Map()).set(index, { tone: this.tone(key && LETTERS[key].name), n: this.next++ });
         m.running = this.next - 1;
+        this.units.push(this.spot(v, w));
         if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
       }));
     });
     this.total = this.next - 1;
     return counts;
+  }
+
+  // Mushafta sayılan harfleri Reşad'ın tablosuyla ayet ayet karşılaştırır; sayım ve toplam mushafınkidir
+  compare(verses: Verse[], rows: number[][]) {
+    const { labels } = this.legend!;
+    const table: Table = { resad: labels.map(() => 0), diffs: [] };
+    const mushaf = labels.map(() => 0);
+    verses.forEach((v, at) => {
+      const found = labels.map(() => 0);
+      this.at(v).letters?.forEach(mark => found[mark.tone!]++);
+      rows[at].forEach((n, tone) => {
+        table.resad[tone] += n;
+        mushaf[tone] += found[tone];
+        if (n !== found[tone]) table.diffs.push({ sura: v.sura, ayah: v.ayah, label: labels[tone], tone, table: n, mushaf: found[tone] });
+      });
+    });
+    labels.forEach((label, tone) => this.row(label, mushaf[tone]));
+    this.table = table;
   }
 
   // Kelime sayımı; bitişik sayılan kelimeler ve durak işaretleri tek numara alır
@@ -126,7 +204,8 @@ class Draft {
         if (!accept || accept(word)) {
           const m = this.at(v);
           m.words ??= new Map();
-          for (let i = 0; i < size; i++) m.words.set(token + i, { n: i === 0 ? this.next : undefined, tone: toneOf(this.next) });
+          for (let i = 0; i < size; i++) m.words.set(token + i, { n: i === 0 ? this.next : undefined, unit: this.next, tone: toneOf(this.next) });
+          this.units.push(this.spot(v, token, size));
           m.running = this.next++;
           found++;
         }
@@ -138,11 +217,45 @@ class Draft {
   }
 
   // Ardışık kelimelerden oluşan bir ifadeyi tek birim olarak sayar
-  phrase(v: Verse, from: number, size: number) {
+  phrase(v: Verse, from: number, size: number, label?: string) {
+    const m = this.at(v);
+    const tone = this.tone(label);
+    m.words ??= new Map();
+    for (let i = 0; i < size; i++) m.words.set(from + i, { n: i === 0 ? this.next : undefined, unit: this.next, tone });
+    this.units.push(this.spot(v, from, size));
+    this.total = this.next++;
+  }
+
+  // Bir kelimenin, baştaki skip harften sonraki harflerini tek tek işaretler; altıgenlerde değerleri yazar
+  spell(v: Verse, token: number, skip: number, values: number[]) {
+    const m = this.at(v);
+    m.letters ??= new Map();
+    let index = 0;
+    splitLetters(v.text).forEach((word, w) => word.letters.forEach((_, i) => {
+      if (w === token && i >= skip) {
+        m.letters!.set(index, { n: this.next, tone: toneOf(this.next++), value: values[i - skip] });
+        this.units.push(this.spot(v, w));
+      }
+      index++;
+    }));
+  }
+
+  // İşaretli kelimelerin altıgenlerinde sıra numarası yerine verilen değerler yazar
+  show(v: Verse, values: number[]) {
+    this.at(v).words?.forEach(mark => { if (mark.n) mark.value = values[mark.n - 1]; });
+  }
+
+  // Madde 52: önce Başlangıç Seti yanar, sonra hemen ardından gelen ifade; altıgende ifadenin sırası yazar
+  follows(set: Verse, v: Verse, from: number, size: number, value: number) {
+    this.per = 2;
+    (this.at(set).words ??= new Map()).set(0, { unit: this.next++, tone: 1 });
+    this.units.push(this.spot(set, 0));
     const m = this.at(v);
     m.words ??= new Map();
-    for (let i = 0; i < size; i++) m.words.set(from + i, { n: i === 0 ? this.next : undefined, tone: toneOf(this.next) });
-    this.total = this.next++;
+    for (let i = 0; i < size; i++) m.words.set(from + i, i ? { unit: this.next, tone: 0 } : { n: this.next, unit: this.next, tone: 0, value });
+    this.units.push(this.spot(v, from, size));
+    this.total = value;
+    this.next++;
   }
 
   // Sayıma katmadan vurgular
@@ -150,15 +263,16 @@ class Draft {
     const m = this.at(v);
     m.words ??= new Map();
     for (let i = 0; i < size; i++) m.words.set(from + i, { tone: toneOf(i + 1) });
+    this.spot(v, from, size);
   }
 
   countVerses(verses: Verse[]) {
-    verses.forEach(v => { this.at(v).verse = { n: this.next, tone: toneOf(this.next++) }; });
+    verses.forEach(v => { this.at(v).verse = { n: this.next, tone: toneOf(this.next++) }; this.units.push(this.spot(v, v.text.split(' ').length - 1)); });
     this.total = this.next - 1;
   }
 
   countSuras(numbers: number[]) {
-    numbers.forEach(n => this.suras.set(n, this.next++));
+    numbers.forEach(n => { this.suras.set(n, this.next++); this.units.push(this.quran[n - 1]); });
     this.total = this.next - 1;
   }
 
@@ -175,15 +289,9 @@ class Draft {
       if (places[places.length - 1]?.label !== label) places.push({ label, page });
     };
     this.suras.forEach((_, n) => add(`Sure ${n}`, this.quran[n - 1].page));
-    const byVerse = this.marked.length <= 120;
-    this.marked.forEach(v => add(byVerse ? (v.ayah ? `${v.sura}:${v.ayah}` : `Sure ${v.sura} Besmelesi`) : `Sure ${v.sura}`, v.page));
-    const perPage = new Map<number, number>();
-    this.marked.forEach(v => {
-      const m = this.verses.get(verseKey(v))!;
-      perPage.set(v.page, (perPage.get(v.page) ?? 0) + (m.letters?.size ?? 0) + (m.words?.size ?? 0));
-    });
-    const running = !this.zoom && Array.from(perPage.values()).some(n => n > MAX_NUMBERS);
-    return { fixes: [], running, total: this.total, rows: this.rows, verses: this.verses, suras: this.suras, places, pages, zoom: this.zoom };
+    const byVerse = this.verses.size <= 120;
+    this.spots.forEach(({ verse: v, page }) => add(byVerse ? (v.ayah ? `${v.sura}:${v.ayah}` : `Sure ${v.sura} Besmelesi`) : `Sure ${v.sura}`, page));
+    return { fixes: [], units: this.units, legend: this.legend, table: this.table, total: this.total, per: this.per, rows: this.rows, verses: this.verses, suras: this.suras, places, pages };
   }
 }
 
@@ -195,8 +303,9 @@ const numbered = (q: Sura[]) => q.flatMap(s => s.verses.filter(isCounted));
 const factor = (n: number) => `${n}${n > 0 && n % 19 === 0 ? ` (19×${n / 19})` : ''}`;
 
 // Başlangıç harflerinin, verilen surelerdeki geçişi (numarasız Besmele dahil, blogdaki gibi)
+const namesOf = (keys: string) => Array.from(new Set(keys)).map(k => LETTERS[k].name);
 const initials = (suras: number[], keys: string) => (q: Sura[]) => {
-  const d = new Draft(q);
+  const d = new Draft(q).colorBy(namesOf(keys));
   const counts = d.letters(suras.flatMap(n => ayahs(q, n)), keys);
   if (keys.length > 1) Array.from(keys).forEach(k => d.row(LETTERS[k].name, counts.get(k) ?? 0));
   return d;
@@ -204,7 +313,7 @@ const initials = (suras: number[], keys: string) => (q: Sura[]) => {
 
 // Aynı harflerin birden çok surede, sure sure toplamı
 const perSura = (groups: { label: string; suras: number[]; keys: string }[]) => (q: Sura[]) => {
-  const d = new Draft(q);
+  const d = new Draft(q).colorBy(namesOf(groups.map(g => g.keys).join('')));
   let before = 0;
   groups.forEach(g => {
     g.suras.forEach(n => {
@@ -217,10 +326,9 @@ const perSura = (groups: { label: string; suras: number[]; keys: string }[]) => 
 };
 const hm = (suras: number[]) => perSura(suras.map(n => ({ label: `Sure ${n}`, suras: [n], keys: 'HM' })));
 
-const allLetters = (pick: (q: Sura[]) => Verse[], zoom = true) => (q: Sura[]) => {
+const allLetters = (pick: (q: Sura[]) => Verse[]) => (q: Sura[]) => {
   const d = new Draft(q);
   d.letters(pick(q));
-  d.zoom = zoom;
   return d;
 };
 const allWords = (sura: number, from: number, to: number) => (q: Sura[]) => {
@@ -245,6 +353,7 @@ const name = (key: string) => (q: Sura[]) => {
 };
 let nameTotals: number[] | null = null;
 const basmalaCounts = (q: Sura[]) => (nameTotals ??= Object.keys(NAMES).map(k => name(k)(q).total));
+const factorOf = (n: number) => +(n / 19).toFixed(2);
 const basmalaWords = (q: Sura[]) => {
   const d = new Draft(q);
   d.words(ayahs(q, 1, 1, 1));
@@ -267,7 +376,8 @@ const SETS: [string, string, number[]][] = [
 
 // Lut'un halkından söz eden ayetler: “kavm” ya da “ihvan” kelimesi Lut adına bağlıdır
 function lot(q: Sura[]) {
-  const d = new Draft(q);
+  const kinds = ['Kavm', 'İhvan'];
+  const d = new Draft(q).colorBy(kinds);
   const counts = [0, 0];
   const forms = [/^(و|ف|ل|ي)*قوم(ه)?$/, /^(و)?اخون$/];
   numbered(q).forEach(v => {
@@ -277,7 +387,7 @@ function lot(q: Sura[]) {
       // Aynı ayette başka kavimler de geçebilir (22:43); Lut adına bitişik olan öncelikli
       const found = tokens.map((t, i) => (form.test(t) ? i : -1)).filter(i => i >= 0);
       if (!found.length) return;
-      d.phrase(v, found.find(i => tokens[i + 1] === 'لوط') ?? found[0], 1);
+      d.phrase(v, found.find(i => tokens[i + 1] === 'لوط') ?? found[0], 1, kinds[f]);
       counts[f]++;
     });
   });
@@ -286,21 +396,219 @@ function lot(q: Sura[]) {
   return d;
 }
 
-// Elif'li maddeler: hemze kuralı ve yeniden sayım submission.org'dan
-const SUBMISSION = 'https://submission.org/';
-const ALM_SOURCE = SUBMISSION + 'verify_updated_count_ALM_ALR.html';
-const ALMS_SOURCE = SUBMISSION + 'verify_updated_count_ALMR_ALMS.html';
-const ELIF_NOTE = 'Elif sayımına tek başına yazılan hemze (ء) ve kelime içinde uzatmanın üstünde duran hemze (ـٔ) de girer.';
-const RECOUNT = ' Kalan fark, submission.org\'un 2002\'deki yeniden sayımında da vardır: orada da bu sure için aynı sayı çıkar.';
-const CRITERIA = ' Submission.org bir kelimeyi üç ölçütle düzeltir: eski yazmada farklı yazılması, (kelime tekrar ediyorsa) başka ayetlerde de öyle yazılması ve düzeltmenin toplamı 19\'un katına getirmesi.';
-const ALM_TOTAL = ' Altı Elif-Lam-Mim suresinin toplamı yine blogdaki gibi 19874\'tür (19×1046).';
-const ALR_TOTAL = ' Beş Elif-Lam-Ra suresinin toplamı bu sayımda 9481 (19×499), blogda 9462\'dir (19×498).';
-const elif = (id: number, set: string, sura: number, keys: string, expected: number, extra = '', more: Partial<Claim> = {}): Claim => ({
-  id, text: `“${set}” harfleriyle başlayan Sure ${sura} içinde bu harflerin toplam geçişi ${expected}.`, expected, unit: 'harf',
-  note: ELIF_NOTE + extra, source: ALM_SOURCE, count: initials([sura], keys), ...more,
-});
+const elifText = (set: string, sura: number, expected: number) => `“${set}” harfleriyle başlayan Sure ${sura} içinde bu harflerin toplam geçişi ${expected}.`;
+// Reşad'ın ayet ayet tablosu olan maddeler: harfler mushafta sayılır; ardından Reşad'ın sayısı, farklı çıkan her ayet ve aradaki fark gösterilir
+const partial = (id: number, sura: number, keys: string, expected: number): Claim => {
+  const set = namesOf(keys);
+  return {
+    id, text: elifText(set.join('-'), sura, expected), expected, unit: 'harf', partial: { sura, set },
+    fixed: FIXES.some(f => f.sura === sura) ? [sura] : undefined,
+    note: "Harfler mushafta sayılır ve Reşad Halife'nin kitabındaki ayet ayet tabloyla karşılaştırılır. Çalışmalar sürmektedir.",
+    count: q => {
+      const d = new Draft(q).colorBy(set);
+      const verses = ayahs(q, sura);
+      d.letters(verses, keys);
+      d.compare(verses, RESAD[sura].split(' ').map(row => row.split(',').map(Number)));
+      return d;
+    },
+    story: (r, q) => withDiffs(r, q, `Sure ${sura} · ${set.join(', ')}`),
+  };
+};
 
 const MA_NOTE = 'Blogdaki yazıma uyarak “ما” (ma) kelimesi, kendinden sonraki kelimeyle birlikte tek kelime sayılır. Bu metinde ise ayrı yazılır.';
+
+const isSura = (u: Verse | Sura): u is Sura => 'verses' in u;
+const labelOf = (u: Verse | Sura, quran: Sura[]) => {
+  const sura = isSura(u) ? u : quran[u.sura - 1];
+  return `Sure ${sura.number}: ${sura.latin}${isSura(u) || !u.ayah ? '' : ` ${u.ayah}`}`;
+};
+
+// Madde 13: önce 74:30 görünür, sonra ardından vahyedilen Besmele'nin 19 harfi sayılır
+const nineteenThenBasmala = (r: Result, q: Sura[]): Beat[] => {
+  const v = ayahs(q, 74, 30, 30)[0];
+  const scene = { text: '1:1 · 19 harfli Besmele' };
+  const letters = countBeats(r, q).map((beat, i) => ({ ...beat, ms: i ? beat.ms : 1500, scene: { ...scene, tally: [{ label: 'harf', value: beat.to }] } }));
+  const last = letters[letters.length - 1];
+  return [
+    { to: 0, page: v.page, ms: 0, hold: 3000, label: labelOf(v, q), scene: { text: '74:30 · on dokuz sayısı' } },
+    { ...letters[0], to: 0, scene }, // Besmele önce işaretsiz görünür
+    ...letters,
+    { ...last, ms: 1200, scene: { ...scene, totals: [], grand: { id: 'grand', value: r.total, label: nineteen(r.total), from: { part: 'word', verse: '', n: r.units.length } } } },
+  ];
+};
+
+const multipleOf19 = (n: number) => (n % 19 ? 'Toplam' : "Toplam · 19'un katı");
+// Sonucun altındaki etiket: "19 × 6"
+export const nineteen = (n: number) => (n % 19 ? undefined : `19 × ${n / 19}`);
+
+// Madde 15: her geçişin sure ve ayet numarası toplanır, sonunda geçiş sayısı eklenir
+const addNumbers = (r: Result, q: Sura[]): Beat[] => {
+  const beats: Beat[] = [];
+  const totals: Term[] = [];
+  const verses = r.units as Verse[];
+  const add = (v: Verse, to: number, ms: number, scene: Scene) => beats.push({ to, page: v.page, ms, label: labelOf(v, q), scene: { terms: [], totals: [...totals], ...scene } });
+  verses.forEach((v, i) => {
+    const n = i + 1;
+    const text = `${n}. geçiş: Sure ${v.sura}, ayet ${v.ayah}`;
+    const sura: Term = { id: `sura${n}`, value: v.sura, label: 'sure', from: { part: 'sura', verse: verseKey(v) } };
+    const ayah: Term = { id: `ayah${n}`, value: v.ayah, label: 'ayet', from: { part: 'ayah', verse: verseKey(v) } };
+    const sum: Term = { id: `sum${n}`, value: v.sura + v.ayah, label: `${v.sura}:${v.ayah}` };
+    add(v, n, 500, { text });
+    add(v, n, 1100, { text, terms: [sura] });
+    add(v, n, 1100, { text, terms: [sura, ayah] });
+    add(v, n, 1200, { text, terms: [sura, ayah], result: sum });
+    totals.push(sum);
+    add(v, n, 1400, { text });
+  });
+  const end = verses[verses.length - 1];
+  const n = verses.length;
+  const grand: Term = { id: 'grand', value: r.total, label: nineteen(r.total) };
+  totals.push({ id: 'times', value: n, label: 'geçiş', from: { part: 'word', verse: verseKey(end), n } });
+  add(end, n, 1400, { text: 'Geçiş sayısı' });
+  add(end, n, 1600, { text: 'Geçiş sayısı', grand });
+  add(end, n, 1800, { text: multipleOf19(r.total), terms: undefined, totals: [], grand });
+  return beats;
+};
+
+// Madde 19: Besmele'nin her kelimesinin geçiş sayısı 19'a bölünür, kalan çarpanlar toplanır
+const addFactors = (r: Result, q: Sura[]): Beat[] => {
+  const beats: Beat[] = [];
+  const totals: Term[] = [];
+  const v = r.units[0] as Verse;
+  const add = (to: number, ms: number, scene: Scene) => beats.push({ to, page: v.page, ms, label: labelOf(v, q), scene: { terms: [], op: '÷', totals: [...totals], ...scene } });
+  const counts = basmalaCounts(q);
+  Object.values(NAMES).forEach(({ label }, i) => {
+    const n = i + 1;
+    const text = `“${label}” · Kuran'da ${counts[i]} geçiş`;
+    const times: Term = { id: `times${n}`, value: counts[i], label: 'geçiş', from: { part: 'word', verse: verseKey(v), n } };
+    const by: Term = { id: `by${n}`, value: 19 };
+    const quotient: Term = { id: `quotient${n}`, value: factorOf(counts[i]), label };
+    add(n, 800, { text });
+    add(n, 900, { text, terms: [times] });
+    add(n, 1200, { text, terms: [times, by] });
+    add(n, 900, { text, terms: [times, by], result: quotient });
+    totals.push(quotient);
+    add(n, 1400, { text });
+  });
+  const n = counts.length;
+  const grand: Term = { id: 'grand', value: r.total, label: nineteen(r.total) };
+  add(n, 1400, { text: 'Çarpım faktörleri · toplam' });
+  add(n, 1200, { text: 'Çarpım faktörleri · toplam', grand });
+  add(n, 1800, { text: multipleOf19(r.total), terms: undefined, totals: [], grand });
+  return beats;
+};
+
+// Madde 26: kelimenin harfleri altyazıya iner, orada ebced değerlerine dönüşür ve toplanır
+const MAJID = [['م', 'Mim'], ['ج', 'Cim'], ['ي', 'Ya'], ['د', 'Dal']];
+const spellMajid = (r: Result, q: Sura[]): Beat[] => {
+  const beats: Beat[] = [];
+  const totals: Term[] = [];
+  const v = r.units[0] as Verse;
+  const add = (to: number, ms: number, scene: Scene) => beats.push({ to, page: v.page, ms, label: labelOf(v, q), scene: { totals: [...totals], ...scene } });
+  add(0, 0, { text: '50:1 · “Mecid” (Şanlı)' });
+  const table = (n: number): Source => ({
+    title: 'Ebced tablosu: harflerin ebced değeri',
+    cells: Object.entries(ABJAD).map(([char, value]) => ({ key: char, char, value, lit: MAJID.slice(0, n).some(([c]) => c === char) })),
+  });
+  MAJID.forEach(([char, label], i) => {
+    const n = i + 1;
+    const text = `${label} · ebced değeri ${ABJAD[char]}`;
+    totals.push({ id: `letter${n}`, value: char, label, from: { part: 'word', verse: verseKey(v), n } });
+    add(n, i ? 1200 : 2800, { text: '“Mecid” kelimesinin harfleri', source: table(i) });
+    totals[i] = { id: `value${n}`, value: ABJAD[char], label, from: { part: 'source', key: char } };
+    add(n, 1100, { text, source: table(n) });
+  });
+  const n = MAJID.length;
+  const grand: Term = { id: 'grand', value: r.total, label: nineteen(r.total) };
+  add(n, 1400, { text: '“Mecid” · ebced değeri', source: table(n), grand });
+  add(n, 2000, { text: multipleOf19(r.total), totals: [], grand });
+  return beats;
+};
+
+// Madde 20: kelimenin geçiş sayısı sayfadan, ismin ebced değeri panelden gelir; ikisi eşleşir
+const DIVINE_NAMES: [string, string][] = [['Vahid', 'واحد'], ['Zül Fadl El-Azim', 'ذوالفضل العظيم'], ['Mecid', 'مجيد'], ['Cami', 'جامع']];
+const matchNames = (r: Result, q: Sura[]): Beat[] => {
+  const beats: Beat[] = [];
+  const totals: Term[] = [];
+  const v = r.units[0] as Verse;
+  const add = (to: number, ms: number, scene: Scene) => beats.push({ to, page: v.page, ms, label: labelOf(v, q), scene: { terms: [], totals: [...totals], ...scene } });
+  const counts = basmalaCounts(q);
+  Object.values(NAMES).forEach(({ label }, i) => {
+    const n = i + 1;
+    const [name, arabic] = DIVINE_NAMES[i];
+    const value = abjad(arabic);
+    const source: Source = { title: `Tanrı'nın ismi: ${name}`, cells: Array.from(lettersOnly(arabic).replace(/ /g, '')).map((char, c) => ({ key: String(c), char, value: ABJAD[char], lit: true })), total: value };
+    const times: Term = { id: `times${n}`, value: counts[i], label: 'geçiş', from: { part: 'word', verse: verseKey(v), n } };
+    const text = `“${label}” · Kuran'da ${counts[i]} geçiş`;
+    const match = `“${name}” · ebced değeri ${value}`;
+    const sum: Term = { id: `abjad${n}`, value, label: 'ebced', from: { part: 'source', key: 'total' } };
+    add(n, 800, { text });
+    add(n, 900, { text, terms: [times] });
+    add(n, 1500, { text: match, terms: [times], source });
+    add(n, 1500, { text: match, terms: [times], result: sum, op: counts[i] === value ? '=' : '≠', source });
+    totals.push({ id: sum.id, value, label: name });
+    add(n, 1800, { text: match });
+  });
+  const n = counts.length;
+  const grand: Term = { id: 'grand', value: r.total, label: nineteen(r.total) };
+  add(n, 1400, { text: 'Dört ismin ebced değerleri · toplam', grand });
+  add(n, 1800, { text: multipleOf19(r.total), terms: undefined, totals: [], grand });
+  return beats;
+};
+
+// 27:30'da, Süleyman'ın mektubunda geçen fazladan Besmele
+const BASMALA = [/^بسم$/, /^الله$/, /^الرحمن$/, /^الرحيم$/];
+const extraBasmala = (q: Sura[]) => ayahs(q, 27, 30, 30)[0];
+
+
+// Madde 52: ifadenin her geçişinde önce Başlangıç Seti, sonra hemen ardındaki ifade yanar; her ifade toplama bir ekler
+export const SET_NAMES: Record<string, string> = { الر: 'Elif-Lam-Ra', المر: 'Elif-Lam-Mim-Ra', الم: 'Elif-Lam-Mim', طسم: 'Ta-Sin-Mim', طس: 'Ta-Sin' };
+const afterInitials = (r: Result, q: Sura[]): Beat[] => {
+  const units = r.units as Verse[];
+  const beats: Beat[] = [];
+  const totals: Term[] = [];
+  for (let i = 0; i + 1 < units.length; i += 2) {
+    const [set, v] = [units[i], units[i + 1]];
+    const arabic = skeleton(set.text.split(' ')[0]);
+    const tally = [{ label: 'Başlangıç Seti', value: `${SET_NAMES[arabic] ?? ''} (${arabic})`, tone: 1 }];
+    beats.push({ to: i + 1, page: set.page, ms: 1200, label: labelOf(set, q), scene: { text: `${verseKey(set)} · Başlangıç Seti`, tally, totals: [...totals] } });
+    totals.push({ id: `p${i}`, value: 1, label: verseKey(v), tone: 0, from: { part: 'word', verse: verseKey(v), n: i + 2 } });
+    const where = v.ayah === set.ayah ? 'aynı ayette, hemen ardından' : 'bir sonraki ayette';
+    beats.push({ to: i + 2, page: v.page, ms: 1600, label: labelOf(v, q), scene: { text: `${verseKey(v)} · ${where}`, tally, totals: [...totals] } });
+  }
+  const last = beats[beats.length - 1];
+  beats.push({ ...last, ms: 1400, scene: { text: '“Bunlar bu kitabın mucizeleridir” · Başlangıç Setinin ardından', totals: [...totals], grand: { id: 'grand', value: r.total, label: nineteen(r.total) } } });
+  return beats;
+};
+
+// Madde 21: sure ve Besmele sayaçları yan yana ilerler; Sure 9'da Besmele geride kalır, 27:30'da yetişir
+const missingAndExtra = (r: Result, q: Sura[]): Beat[] => {
+  const beats: Beat[] = [];
+  const add = (v: Verse, to: number, text: string, hold?: number, suras = v.sura) =>
+    beats.push({ to, page: v.page, ms: COUNT_MS, turn: COUNT_MS, hold, label: labelOf(v, q), scene: { text, tally: [{ label: 'sure', value: suras }, { label: 'Besmele', value: to }] } });
+  const verses = r.units as Verse[];
+  const extra = verses.findIndex(v => v.ayah > 1);
+  verses.forEach((v, i) => {
+    if (v.sura === 10) add(ayahs(q, 9, 1, 1)[0], i, 'Sure 9 · Besmele yok', 4000);
+    if (i === extra) add(v, i + 1, '27:30 · fazladan Besmele', 4000);
+    else add(v, i + 1, v.sura < 9 || i > extra ? 'Sure başları · her surede bir Besmele' : 'Besmele · sure sayısının bir eksiği');
+  });
+  beats.push({ ...beats[beats.length - 1], ms: 600, turn: undefined, scene: { text: `${q.length} sure · ${verses.length} Besmele`, grand: { id: 'grand', value: verses.length, label: nineteen(verses.length) }, tally: [{ label: 'sure', value: q.length }, { label: 'Besmele', value: verses.length }] } });
+  return beats;
+};
+
+// Madde 22: eksik Besmele'den (Sure 9) fazladan Besmele'ye (27:30) kadar sureler sayılır
+const fromMissingToExtra = (r: Result, q: Sura[]): Beat[] => {
+  const suras = r.units as Sura[];
+  const tally = (value: number) => [{ label: 'sure', value }];
+  const beats: Beat[] = suras.map((s, i) => ({
+    to: i + 1, page: s.page, ms: COUNT_MS, turn: COUNT_MS, hold: i ? undefined : 3500, label: labelOf(s, q),
+    scene: { text: i ? 'Sure 9 → 27:30 · sure' : 'Sure 9 · Besmele yok', tally: tally(i + 1) },
+  }));
+  const v = extraBasmala(q);
+  beats.push({ to: suras.length, page: v.page, ms: 1500, label: labelOf(v, q), scene: { text: '27:30 · fazladan Besmele', grand: { id: 'grand', value: suras.length, label: nineteen(suras.length) }, tally: tally(suras.length) } });
+  return beats;
+};
 
 export const CLAIMS: Claim[] = [
   { id: 1, text: "Kuran'ın açılış ifadesi olan “Besmele” (1:1) 19 harften oluşur.", expected: 19, unit: 'harf',
@@ -314,7 +622,7 @@ export const CLAIMS: Claim[] = [
   { id: 6, text: "Vahiy sırasına göre ilk sure olan Sure 96, Kuran'ın sonundan 19. sıradadır.", expected: 19, unit: 'sure (sondan)',
     count: q => { const d = new Draft(q); d.countSuras(range(96, 114).reverse()); return d; } },
   { id: 7, text: 'Vahiy sırasına göre ilk sure olan Sure 96, 285 harften oluşur.', expected: 285, unit: 'harf',
-    count: q => { const d = allLetters(x => ayahs(x, 96, 1), false)(q); const b = splitLetters(ayahs(q, 96, 0, 0)[0].text).flatMap(w => w.letters).length; return d.row('Besmele ile birlikte', factor(d.total + b)); } },
+    count: q => { const d = allLetters(x => ayahs(x, 96, 1))(q); const b = splitLetters(ayahs(q, 96, 0, 0)[0].text).flatMap(w => w.letters).length; return d.row('Besmele ile birlikte', factor(d.total + b)); } },
   { id: 8, text: 'Vahyedilen son sure (Sure 110) 19 kelimeden oluşur.', expected: 19, unit: 'kelime', count: allWords(110, 1, 3) },
   { id: 9, text: 'Vahyedilen son surenin ilk ayeti (110:1) 19 harften oluşur.', expected: 19, unit: 'harf', count: allLetters(q => ayahs(q, 110, 1, 1)) },
   { id: 10, text: 'İkinci vahiy (68:1-9) 38 kelimeden oluşur.', expected: 38, unit: 'kelime', note: MA_NOTE, count: allWords(68, 1, 9) },
@@ -323,10 +631,11 @@ export const CLAIMS: Claim[] = [
     note: '74:30: “Üzerinde on dokuz var.” Parlayan iki kelime “on dokuz” demektir. Bu madde bir sayım değil, ayette geçen sayıdır.',
     count: q => { const d = new Draft(q); const v = ayahs(q, 74, 30, 30)[0]; d.highlight(v, findPhrase(v, [/^تسعة$/, /^عشر$/]), 2); return d; } },
   { id: 13, text: "Vahiy sırasına göre 74:30'da geçen 19 sayısını, 19 harfli Besmele (1:1) takip eder.", expected: 19, unit: 'harf (1:1)',
+    story: nineteenThenBasmala,
     note: 'Vahiy sırası mushaf metninden sayılamaz; burada yalnızca 74:30 ve 1:1 gösterilir.',
-    count: q => { const d = new Draft(q); d.letters(ayahs(q, 1, 1, 1)); const v = ayahs(q, 74, 30, 30)[0]; d.highlight(v, findPhrase(v, [/^تسعة$/, /^عشر$/]), 2); d.zoom = true; return d; } },
+    count: q => { const d = new Draft(q); d.letters(ayahs(q, 1, 1, 1)); const v = ayahs(q, 74, 30, 30)[0]; d.highlight(v, findPhrase(v, [/^تسعة$/, /^عشر$/]), 2); return d; } },
   { id: 14, text: "Besmele'nin ilk kelimesi “İsm”, Kuran'da 19 kez geçer.", expected: 19, unit: 'kelime', note: '“اسم”, “باسم” ve “الاسم” yazımları sayılır. Besmele\'deki bitişik “بسم” yazımı (madde 15) ile “اسمه” gibi ek almış ve çoğul biçimler sayılmaz.', count: name('ism') },
-  { id: 15, text: "“Bsm” kelimesi kendine özgü yazılışıyla Kuran'da 3 kez geçer (1:1, 11:41, 27:30). Geçiş sayısı ile sure ve ayet numaralarının toplamı 114'tür.", expected: 114, unit: 'toplam',
+  { id: 15, text: "“Bsm” kelimesi kendine özgü yazılışıyla Kuran'da 3 kez geçer (1:1, 11:41, 27:30). Geçiş sayısı ile sure ve ayet numaralarının toplamı 114'tür.", expected: 114, unit: 'toplam', story: addNumbers,
     note: 'Numaralı ayetler sayılır; sure başlarındaki numarasız Besmeleler sayılmaz.',
     count: q => {
       const d = new Draft(q);
@@ -340,41 +649,41 @@ export const CLAIMS: Claim[] = [
   { id: 16, text: "Besmele'nin ikinci kelimesi “Allah”, Kuran'da 2698 kez geçer.", expected: 2698, unit: 'kelime', note: 'Sure başlarındaki numarasız Besmeleler ve “اللهم” (5 yerde) sayılmaz. 9:128-129 bu mushafta yer almaz.', count: name('allah') },
   { id: 17, text: "Besmele'nin üçüncü kelimesi “Rahman”, Kuran'da 57 kez geçer.", expected: 57, unit: 'kelime', note: 'Sure başlarındaki numarasız Besmeleler sayılmaz. 9:128-129 bu mushafta yer almaz.', count: name('rahman') },
   { id: 18, text: "Besmele'nin dördüncü kelimesi “Rahim”, Kuran'da 114 kez geçer.", expected: 114, unit: 'kelime', note: 'Sure başlarındaki numarasız Besmeleler sayılmaz. 9:128-129 bu mushafta yer almaz.', count: name('rahim') },
-  { id: 19, text: "Besmele'deki kelimelerin geçiş sayılarının çarpım faktörlerinin toplamı (1 + 142 + 3 + 6) 152'dir.", expected: 152, unit: 'toplam',
-    count: q => { const d = basmalaWords(q); const t = basmalaCounts(q); Object.values(NAMES).forEach((n, i) => d.row(n.label, `${t[i]} ÷ 19 = ${+(t[i] / 19).toFixed(2)}`)); d.total = +t.reduce((a, b) => a + b / 19, 0).toFixed(2); return d; } },
-  { id: 20, text: "Besmele'deki kelimelerin geçiş sayıları (19, 2698, 57, 114), Tanrı'nın dört isminin ebced değerine karşılık gelir.", expected: 2888, unit: 'ebced toplamı',
+  { id: 19, text: "Besmele'deki kelimelerin geçiş sayılarının çarpım faktörlerinin toplamı (1 + 142 + 3 + 6) 152'dir.", expected: 152, unit: 'toplam', story: addFactors,
+    count: q => { const d = basmalaWords(q); const t = basmalaCounts(q); d.show(ayahs(q, 1, 1, 1)[0], t); Object.values(NAMES).forEach((n, i) => d.row(n.label, `${t[i]} ÷ 19 = ${factorOf(t[i])}`)); d.total = +t.reduce((a, b) => a + b / 19, 0).toFixed(2); return d; } },
+  { id: 20, text: "Besmele'deki kelimelerin geçiş sayıları (19, 2698, 57, 114), Tanrı'nın dört isminin ebced değerine karşılık gelir.", expected: 2888, unit: 'ebced toplamı', story: matchNames,
     note: '“Yalnızca bu dört isim” ifadesi, isimlerin tam listesi mushaf metninde bulunmadığı için burada denetlenmez.',
     count: q => {
       const d = basmalaWords(q);
       const t = basmalaCounts(q);
-      const names: [string, string][] = [['Vahid', 'واحد'], ['Zül Fadl El-Azim', 'ذوالفضل العظيم'], ['Mecid', 'مجيد'], ['Cami', 'جامع']];
-      names.forEach(([label, ar], i) => d.row(`${label} ${ar}`, `ebced ${abjad(ar)}, geçiş ${t[i]}`));
-      d.total = names.reduce((sum, [, ar]) => sum + abjad(ar), 0);
+      d.show(ayahs(q, 1, 1, 1)[0], t);
+      DIVINE_NAMES.forEach(([label, ar], i) => d.row(`${label} ${ar}`, `ebced ${abjad(ar)}, geçiş ${t[i]}`));
+      d.total = DIVINE_NAMES.reduce((sum, [, ar]) => sum + abjad(ar), 0);
       return d;
     } },
-  { id: 21, text: "Besmele Sure 9'da yoktur, ancak 27:30'da fazladan bir Besmele bulunur. Böylece Kuran'daki Besmele sayısı 114'tür.", expected: 114, unit: 'Besmele',
+  { id: 21, text: "Besmele Sure 9'da yoktur, ancak 27:30'da fazladan bir Besmele bulunur. Böylece Kuran'daki Besmele sayısı 114'tür.", expected: 114, unit: 'Besmele', gap: true, story: missingAndExtra,
     count: q => {
       const d = new Draft(q);
-      const words = [/^بسم$/, /^الله$/, /^الرحمن$/, /^الرحيم$/];
-      q.forEach(s => s.verses.forEach(v => { const i = findPhrase(v, words); if (i >= 0) d.phrase(v, i, 4); }));
-      return d.row('Sure 9 başında', ayahs(q, 9, 0, 0).length).row("27:30 içinde", findPhrase(ayahs(q, 27, 30, 30)[0], words) >= 0 ? 1 : 0);
+      q.forEach(s => s.verses.forEach(v => { const i = findPhrase(v, BASMALA); if (i >= 0) d.phrase(v, i, 4); }));
+      return d.row('Sure 9 başında', ayahs(q, 9, 0, 0).length).row("27:30 içinde", findPhrase(extraBasmala(q), BASMALA) >= 0 ? 1 : 0);
     } },
-  { id: 22, text: "Besmele'nin eksik olduğu Sure 9 ile fazladan bulunduğu Sure 27 arasında 19 sure vardır.", expected: 19, unit: 'sure',
-    note: 'Sure 9 ve Sure 27 de sayıma dahildir.', count: q => { const d = new Draft(q); d.countSuras(range(9, 27)); return d; } },
+  { id: 22, text: "Besmele'nin eksik olduğu Sure 9 ile fazladan bulunduğu Sure 27 arasında 19 sure vardır.", expected: 19, unit: 'sure', gap: true, story: fromMissingToExtra,
+    note: 'Sure 9 ve Sure 27 de sayıma dahildir.',
+    count: q => { const d = new Draft(q); d.countSuras(range(9, 27)); const v = extraBasmala(q); d.highlight(v, findPhrase(v, BASMALA), 4); return d; } },
   { id: 23, text: '“Kaf” harfiyle başlayan Sure 50 içinde 57 tane “Kaf” vardır.', expected: 57, unit: 'harf', count: initials([50], 'Q') },
   { id: 24, text: '“Kaf” harfiyle başlayan diğer tek sure olan Sure 42 içinde de 57 tane “Kaf” vardır.', expected: 57, unit: 'harf', count: initials([42], 'Q') },
   { id: 25, text: '“Kaf” harfinin bu iki suredeki toplam geçişi 114\'tür ve Kuran\'daki sure sayısına eşittir.', expected: 114, unit: 'harf',
     count: perSura([42, 50].map(n => ({ label: `Sure ${n}`, suras: [n], keys: 'Q' }))) },
-  { id: 26, text: "Sure 50'nin ilk ayeti Kuran'ı “Mecid” (Şanlı) olarak tanımlar. “Mecid” kelimesinin ebced değeri 57'dir.", expected: 57, unit: 'ebced',
-    count: q => { const d = new Draft(q); const v = ayahs(q, 50, 1, 1)[0]; d.highlight(v, findPhrase(v, [/^المجيد$/]), 1); Array.from('مجيد').forEach(ch => d.row(ch, abjad(ch))); d.total = abjad('مجيد'); return d; } },
+  { id: 26, text: "Sure 50'nin ilk ayeti Kuran'ı “Mecid” (Şanlı) olarak tanımlar. “Mecid” kelimesinin ebced değeri 57'dir.", expected: 57, unit: 'ebced', story: spellMajid, note: 'Kelimenin başındaki “ال” (El-) takısı hesaba katılmaz.',
+    count: q => { const d = new Draft(q); const v = ayahs(q, 50, 1, 1)[0]; const values = MAJID.map(([char]) => ABJAD[char]); d.spell(v, findPhrase(v, [/^المجيد$/]), 2, values); MAJID.forEach(([char, label], i) => d.row(`${label} ${char}`, values[i])); d.total = values.reduce((a, b) => a + b, 0); return d; } },
   { id: 27, text: "Lut'un halkı Kuran'da her yerde “Kavm” olarak anılır; yalnızca Sure 50'de “İhvan” kelimesi kullanılır.", expected: 1, unit: 'yerde “İhvan”',
     note: "Lut adının bu iki kelimeden biriyle birlikte geçtiği ayetler işaretlenir.", count: lot },
   { id: 28, text: '“Nun” harfiyle başlayan Sure 68 içinde 133 tane “Nun” vardır.', expected: 133, unit: 'harf',
-    note: '68:1\'deki Başlangıç Seti birçok mushafta “ن” olarak geçse de doğru yazımı “نون” olmalıdır. Burada “نون” yazılmıştır; iki Nun sayılır.',
-    fixed: [68], source: SUBMISSION + 'Initial_Noon.html', count: initials([68], 'N') },
+    note: '68:1\'deki Başlangıç Seti birçok mushafta “ن” olarak geçer. Reşad Halife\'nin kitabında “نون” yazılıdır; burada da öyle yazılmıştır ve iki Nun sayılır.',
+    fixed: [68], count: initials([68], 'N') },
   { id: 29, text: '“Sad” harfi Sure 7, 19 ve 38 başında yer alır. Bu harfin üç suredeki toplam geçişi 152\'dir.', expected: 152, unit: 'harf',
-    note: '7:69\'daki kelime birçok mushafta Sad ile “بصطة” yazılır ve üstüne küçük bir Sin konur. Submission.org\'a göre doğru yazımı Sin ile “بسطة” olmalıdır; burada da öyle yazılmıştır.',
-    fixed: [7], source: ALMS_SOURCE,
+    note: '7:69\'daki kelime birçok mushafta Sad ile “بصطة” yazılır ve üstüne küçük bir Sin konur. Reşad Halife\'nin kitabında Sin ile “بسطة” yazılıdır; burada da öyle yazılmıştır.',
+    fixed: [7],
     count: perSura([7, 19, 38].map(n => ({ label: `Sure ${n}`, suras: [n], keys: 'S' }))) },
   { id: 30, text: '“Ya-Sin” harfleriyle başlayan Sure 36 içinde bu iki harfin toplam geçişi 285\'tir.', expected: 285, unit: 'harf', note: '“Ya” sayımına ى ve ئ de girer.', count: initials([36], 'Ys') },
   { id: 31, text: "Sure 40'tan 46'ya kadar yedi sure “Ha-Mim” harfleriyle başlar. Bu iki harfin yedi suredeki toplam geçişi 2147'dir.", expected: 2147, unit: 'harf', count: hm(range(40, 46)) },
@@ -390,19 +699,19 @@ export const CLAIMS: Claim[] = [
     count: perSura([
       { label: 'Sure 19 (He)', suras: [19], keys: 'h' }, { label: 'Sure 20 (Ta, He)', suras: [20], keys: 'Th' }, { label: 'Sure 26 (Ta, Sin, Mim)', suras: [26], keys: 'TsM' },
       { label: 'Sure 27 (Ta, Sin)', suras: [27], keys: 'Ts' }, { label: 'Sure 28 (Ta, Sin, Mim)', suras: [28], keys: 'TsM' }]) },
-  elif(38, 'Elif-Lam-Mim', 2, 'ALM', 9899, RECOUNT + ALM_TOTAL),
-  elif(39, 'Elif-Lam-Mim', 3, 'ALM', 5662, RECOUNT + ALM_TOTAL, { fixed: [3] }),
-  elif(40, 'Elif-Lam-Mim', 29, 'ALM', 1672, RECOUNT + ALM_TOTAL),
-  elif(41, 'Elif-Lam-Mim', 30, 'ALM', 1254, " 30:21'de 8 Lam vardır; kitapta 7 sayılmıştır." + RECOUNT + ALM_TOTAL),
-  elif(42, 'Elif-Lam-Mim', 31, 'ALM', 817, RECOUNT + ALM_TOTAL),
-  elif(43, 'Elif-Lam-Mim', 32, 'ALM', 570, RECOUNT + ALM_TOTAL),
-  elif(44, 'Elif-Lam-Ra', 10, 'ALR', 2489, RECOUNT + ALR_TOTAL, { fixed: [10] }),
-  elif(45, 'Elif-Lam-Ra', 11, 'ALR', 2489, " 11:70'te 9 Lam vardır; kitapta 8 sayılmıştır." + RECOUNT + ALR_TOTAL),
-  elif(46, 'Elif-Lam-Ra', 12, 'ALR', 2375, RECOUNT + ALR_TOTAL),
-  elif(47, 'Elif-Lam-Ra', 14, 'ALR', 1197, RECOUNT + ALR_TOTAL),
-  elif(48, 'Elif-Lam-Ra', 15, 'ALR', 912),
-  elif(49, 'Elif-Lam-Mim-Ra', 13, 'ALMR', 1482, CRITERIA, { fixed: [13], source: ALMS_SOURCE }),
-  elif(50, 'Elif-Lam-Mim-Sad', 7, 'ALMS', 5320, RECOUNT + ' O toplam da 19\'un katıdır (19×279).' + CRITERIA, { fixed: [7], source: ALMS_SOURCE }),
+  partial(38, 2, 'ALM', 9899),
+  partial(39, 3, 'ALM', 5662),
+  partial(40, 29, 'ALM', 1672),
+  partial(41, 30, 'ALM', 1254),
+  partial(42, 31, 'ALM', 817),
+  partial(43, 32, 'ALM', 570),
+  partial(44, 10, 'ALR', 2489),
+  partial(45, 11, 'ALR', 2489),
+  partial(46, 12, 'ALR', 2375),
+  partial(47, 14, 'ALR', 1197),
+  partial(48, 15, 'ALR', 912),
+  partial(49, 13, 'ALMR', 1482),
+  partial(50, 7, 'ALMS', 5320),
   { id: 51, text: '14 farklı Arapça harf, Kuranî Başlangıçların 14 farklı setini oluşturur ve 29 surenin başında yer alır (14 + 14 + 29 = 57).', expected: 57, unit: 'toplam',
     count: q => {
       const d = new Draft(q);
@@ -419,14 +728,111 @@ export const CLAIMS: Claim[] = [
         suras.add(n);
         Array.from(first === 'نون' ? 'ن' : first).forEach(ch => letters.add(ch));
       });
-      d.row('Farklı harf', letters.size).row('Farklı set', sets.size).row('Başlangıçlı sure', suras.size);
+      d.row('Başlangıçlardaki Harf', letters.size).row('Başlangıç Seti', sets.size).row('Başlangıçlı Sure', suras.size);
       d.total = letters.size + sets.size + suras.size;
       return d;
     } },
   { id: 52, text: '“Bunlar bu kitabın mucizeleridir” ifadesi yalnızca başlangıçlarla birlikte geçer (10:1, 12:1, 13:1, 15:1, 26:2, 27:1, 28:2, 31:2).', expected: 8, unit: 'geçiş',
     note: 'Metinde “تلك ءايت الكتب” ve 27:1\'deki “تلك ءايت القرءان” ifadeleri bütün Kuran\'da aranır. Çeviri blogundur; “ءايت” kelimesi “ayetler” diye de çevrilir.',
-    count: q => { const d = new Draft(q); numbered(q).forEach(v => { const i = findPhrase(v, [/^تلك$/, /^ءايت$/, /^(الكتب|القرءان)$/]); if (i >= 0) d.phrase(v, i, 3); }); return d; } },
+    story: (r, q) => afterInitials(r, q),
+    count: q => {
+      const d = new Draft(q);
+      let k = 0;
+      numbered(q).forEach(v => { const i = findPhrase(v, [/^تلك$/, /^ءايت$/, /^(الكتب|القرءان)$/]); if (i >= 0) d.follows(ayahs(q, v.sura, 1, 1)[0], v, i, 3, ++k); });
+      return d;
+    } },
 ];
+
+// Altyazı standardı (sunum notu): sayarken şeritte başlık ve sayaç; sonda başlık, sayıların kaynağıyla toplamı ve 19'a göre etiketi.
+// Başlık fiilsiz kısa bir ifadedir: "yer · ne". Seslendirme cümleleri altyazıya yazılmaz.
+const TITLES: Record<number, string> = {
+  1: '1:1 Besmele · harf', 2: "Kuran · sure", 3: '96:1-5 · kelime', 4: '96:1-5 · harf', 5: 'Sure 96 · ayet',
+  6: 'Sure 96 → 114 · sure', 7: 'Sure 96 · harf', 8: 'Sure 110 · kelime', 9: '110:1 · harf', 10: '68:1-9 · kelime', 11: '73:1-10 · kelime',
+  14: 'Kuran · “İsm”', 16: 'Kuran · “Allah”', 17: 'Kuran · “Rahman”', 18: 'Kuran · “Rahim”', 23: 'Sure 50 · Kaf', 24: 'Sure 42 · Kaf',
+  25: 'Sure 42 ve 50 · Kaf', 27: "Kuran · Lut'un halkı", 28: 'Sure 68 · Nun', 29: 'Sure 7, 19, 38 · Sad', 30: 'Sure 36 · Ya, Sin',
+  31: 'Sure 40-46 · Ha, Mim', 32: 'Sure 40-46 · Ha, Mim', 33: 'Sure 41-43 · Ha, Mim', 34: 'Sure 40, 44-46 · Ha, Mim', 35: 'Sure 42 · Ayn, Sin, Kaf',
+  36: 'Sure 19 · Kef, He, Ya, Ayn, Sad', 37: 'Sure 19, 20, 26-28 · He, Ta, Sin, Mim', 51: 'Kuranî Başlangıçlar', };
+
+export const beatsOf = (claim: Claim, result: Result, quran: Sura[]) => {
+  if (claim.story) return claim.story(result, quran);
+  const title = TITLES[claim.id] ?? '';
+  const beats = countBeats(result, quran, title, result.units.length === result.total ? claim.unit.split(' (')[0] : 'yer');
+  const last = beats[beats.length - 1];
+  const sums = sumRows(result, last, title);
+  return last && !sums.length ? [...beats, closing(result, last, title)] : [...beats, ...sums];
+};
+
+// Satırları toplamı vermeyen ya da tek sayılık maddelerin son sahnesi: toplam, son sayılan yerden uçar
+const closing = ({ rows, total, units, legend }: Result, last: Beat, title: string): Beat => ({
+  ...last, ms: 1200, turn: undefined,
+  scene: rows.length > 1
+    ? { text: title, tally: rows.map(row => ({ label: row.label, value: row.value, tone: toneOfLabel(legend, row.label) })) }
+    : { text: title, totals: [], grand: { id: 'grand', value: total, label: nineteen(total), from: { part: 'word', verse: '', n: units.length } } },
+});
+
+// Satır bir harfe aitse rengi: "Ha" ya da "Kavm (قوم)"
+export const toneOfLabel = (legend: Legend | undefined, label: string) => {
+  const tone = legend?.labels.indexOf(label.split(' (')[0]) ?? -1;
+  return tone < 0 ? undefined : tone;
+};
+
+// Toplamı satırlardan oluşan maddeler (Sure 42: 57, Sure 50: 57) sayımın sonunda altyazıda toplanır
+const sumRows = ({ rows, total, legend }: Result, last: Beat | undefined, title: string): Beat[] => {
+  const totals: Term[] = rows.map((row, i) => ({ id: `row${i}`, value: parseInt(row.value, 10), label: row.label, tone: toneOfLabel(legend, row.label) }));
+  if (!last || rows.length < 2 || totals.reduce((sum, t) => sum + Number(t.value), 0) !== total) return [];
+  const add = (ms: number, scene: Scene): Beat => ({ ...last, ms, turn: undefined, scene: { totals, ...scene } });
+  return [add(900, { text: title }), add(1800, { text: title, grand: { id: 'grand', value: total, label: nineteen(total) } })];
+};
+
+// İşaretli farkı: "+5", "−1", "0"
+export const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
+
+// Mushaftaki sayımdan sonra Reşad'ın sayısı, farklı çıkan her ayet ve harf harf fark gösterilir
+const withDiffs = (r: Result, q: Sura[], title: string): Beat[] => {
+  const counted = countBeats(r, q, title, 'harf');
+  const last = counted[counted.length - 1];
+  const labels = r.legend!.labels;
+  const { diffs, resad } = r.table!;
+  const claimed = resad.reduce((a, b) => a + b, 0);
+  const gaps = r.rows.map((row, i) => Number(row.value) - resad[i]);
+  const add = (scene: Scene, label = last.label, page = last.page): Beat => ({ ...last, ms: 1800, hold: 2200, turn: undefined, label, page, scene });
+  return [
+    ...counted,
+    ...sumRows(r, last, title),
+    add({ text: "Reşad Halife'nin kitabı", totals: resad.map((value, i) => ({ id: `resad${i}`, value, label: labels[i], tone: i })), grand: { id: 'resad', value: claimed, label: nineteen(claimed) } }),
+    ...diffs.map(({ sura, ayah, label, tone, table, mushaf }) => {
+      const verse = q[sura - 1].verses.find(v => v.ayah === ayah)!;
+      const key = verseKey(verse);
+      // Ayet iki sayfaya bölünmüşse harfin daha çok geçtiği sayfa açılır
+      const pages = r.units.filter((u, i) => !isSura(u) && verseKey(u) === key && r.legend!.units[i] === tone).map(u => u.page).sort((a, b) => a - b);
+      return add({
+        text: `${key} · ${label}`,
+        focus: { verse: key, tone },
+        tally: [{ label: 'Reşad Halife', value: table, tone }, { label: 'Mushaf', value: mushaf }],
+      }, labelOf(verse, q), pages[Math.floor(pages.length / 2)]);
+    }),
+    add({ text: 'Fark · mushaf − Reşad Halife', tally: [...gaps.map((value, i) => ({ label: labels[i], value: signed(value), tone: i })), { label: 'Toplam', value: signed(r.total - claimed) }] }),
+  ];
+};
+
+// Her sayım birimi (harf, kelime, ayet, sure) 551 ms (19×29) sürer; sayfa da 551 ms'de çevrilir.
+// Sıradaki birim başka sayfadaysa sayfa çevrilir ve numara, sayfa açıldığı anda belirir.
+export const COUNT_MS = 551;
+
+function countBeats({ units, legend }: Result, quran: Sura[], heading?: string, unit?: string): Beat[] {
+  if (units.length < 2) return [];
+  const beats: Beat[] = [];
+  // Harflerin kendi rengi varsa altyazıda her birinin sayacı kendi renginde ilerler
+  const counts = legend?.labels.map(() => 0);
+  let counted = 0;
+  const tallyTo = (to: number): Scene | undefined => {
+    if (!legend || !counts) return unit ? { text: '', heading, tally: [{ label: unit, value: to }] } : undefined;
+    while (counted < to) counts[legend.units[counted++]]++;
+    return { text: '', heading, tally: legend.labels.map((label, tone) => ({ label, value: counts[tone], tone })) };
+  };
+  units.forEach((u, i) => beats.push({ to: i + 1, page: u.page, ms: COUNT_MS, turn: COUNT_MS, label: labelOf(u, quran), scene: tallyTo(i + 1) }));
+  return beats;
+}
 
 const results = new Map<number, Result>();
 export function countClaim(claim: Claim, quran: Sura[]): Result {
@@ -436,8 +842,9 @@ export function countClaim(claim: Claim, quran: Sura[]): Result {
     if (claim.fixed) {
       // Yalnızca bu sayımı değiştiren düzeltmeler: Sad sayımını 7. suredeki Elif düzeltmeleri etkilemez
       const isElif = claim.id >= 38;
-      r.fixes = FIXES.filter(f => claim.fixed!.includes(f.sura) && (isElif || claim.id !== 29 || f.ayah === 69));
-      r.unfixed = claim.count(withoutFixes(quran)).total;
+      r.fixes = FIXES.filter(f => claim.fixed!.includes(f.sura) && (isElif || f.sura !== 7 || f.ayah === 69));
+      const bare = claim.count(withoutFixes(quran));
+      r.unfixed = bare.total;
     }
     results.set(claim.id, r);
   }

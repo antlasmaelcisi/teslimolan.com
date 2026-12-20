@@ -1,18 +1,21 @@
 /*
  * Sitenin kendi mushafı (src/data/mushaf.txt) ve bu metinden yapılan sayımlar.
- * Dosya, Tanzil Uthmani metninden hazırlandı; FIXES listesindeki 21 kelimenin yazımı düzeltildi ve
+ * Dosya, Tanzil Uthmani metninden hazırlandı; FIXES listesindeki kelimelerin yazımı düzeltildi ve
  * 9:128-129 çıkarıldı. Düzeltilen kelimeler sayfada işaretlidir. Sayılar koda yazılmaz, her
- * seferinde metinden hesaplanır. Dosya biçimi: "#sure|Arapça ad|blogdaki ad", ardından "ayet|sayfa|metin";
- * ayet 0, sure başındaki numarasız Besmeledir.
+ * seferinde metinden hesaplanır. Dosya biçimi: "#sure|Arapça ad|blogdaki ad|satırlar" (bkz. layout.ts), ardından
+ * "ayet|sayfa|metin"; ayet 0, sure başındaki numarasız Besmeledir. Dosyadaki sayfa 604 sayfalık basımın
+ * sayfasıdır ve kullanılmaz: bu mushafın sayfalarını layout.ts dizer.
  */
 import mushafUrl from '../data/mushaf.txt?url';
+import { paginate } from './layout';
 
 export interface Verse {
   kind: 'verse' | 'basmala'; // basmala: sure başındaki numarasız Besmele
   sura: number;
   ayah: number; // numarasız Besmele için 0
   text: string;
-  page: number;
+  page: number; // ilk kelimesinin sayfası
+  breaks?: { token: number; page: number }[]; // ayet sayfa sonunda bölünmüşse devamı
   original?: string; // yazımı düzeltilen ayetin önceki hali
   fixed?: Map<number, Fix>; // düzeltilen kelimelerin sırası
 }
@@ -22,6 +25,7 @@ export interface Sura {
   name: string;
   latin: string; // blogdaki adı (gelenektekinden farklı olabilir: Berâe, Benî İsrail)
   page: number;
+  lines: string; // satırlardaki kelime sayıları (layout.ts)
   verses: Verse[]; // varsa numarasız Besmele en başta
 }
 
@@ -78,49 +82,24 @@ function parse(file: string): Sura[] {
   file.split('\n').filter(Boolean).forEach(line => {
     const [head, ...rest] = line.split('|');
     if (head.startsWith('#')) {
-      quran.push({ number: Number(head.slice(1)), name: rest[0], latin: rest[1], page: 0, verses: [] });
+      quran.push({ number: Number(head.slice(1)), name: rest[0], latin: rest[1], lines: rest[2], page: 0, verses: [] });
       return;
     }
     const sura = quran[quran.length - 1];
     const ayah = Number(head);
-    const page = Number(rest[0]);
-    sura.page ||= page;
-    sura.verses.push({ kind: ayah ? 'verse' : 'basmala', sura: sura.number, ayah, text: rest[1], page });
+    sura.verses.push({ kind: ayah ? 'verse' : 'basmala', sura: sura.number, ayah, text: rest[1], page: 0 });
   });
   return quran;
 }
 
 export interface Fix { sura: number; ayah: number; from: string; to: string; reason: string }
 
-// Yazımı düzeltilen kelimeler ve submission.org'da yazan gerekçeleri (Quran Inspector'daki liste)
-const NUN = 'Başlangıç harfi iki Nun ile “نون” yazılır.';
-const TASHKENT = 'Taşkent nüshasında Sin ile yazılıdır.';
-const GOLD = 'Eski bir yazma olan Gold Koran\'da bu Elif yazılı değildir.';
-const JOINED = 'Gold Koran\'da ve 20:94 ayetinde olduğu gibi bitişik yazılır.';
-// Aynı kelime, bu mushafın başka bir ayetinde de o Elif olmadan yazılır
-const goldLike = (place: string) => `${GOLD} Aynı kelime ${place} ayetinde de böyle yazılır.`;
-const PRINTS = 'Mısır ve Suriye baskılarında bu Elif yazılı değildir.';
+// Yalnızca Reşad Halife'nin kitabında ("Mucizenin Görsel Sunumu") böyle yazılmış kelimeler. Başka kaynağa (submission.org dahil)
+// dayanan düzeltme eklenmez; mushaf onun sayısıyla uyuşmuyorsa metin değişmez, fark söylenir.
+const NUN = "Reşad Halife'nin kitabında (s. 91) iki Nun ile “نون” yazılıdır.";
+const SIN = "Reşad Halife'nin kitabında (s. 99) Sin ile yazılıdır ve Sad sayılmamıştır.";
 export const FIXES: Fix[] = [
-  { sura: 3, ayah: 136, from: 'جَزَآؤُهُم', to: 'جَزَٰٓؤُهُم', reason: PRINTS },
-  { sura: 7, ayah: 38, from: 'ٱدَّارَكُوا۟', to: 'ٱدَّٰرَكُوا۟', reason: GOLD },
-  { sura: 7, ayah: 46, from: 'ٱلْأَعْرَافِ', to: 'ٱلْأَعْرَٰفِ', reason: GOLD },
-  { sura: 7, ayah: 48, from: 'ٱلْأَعْرَافِ', to: 'ٱلْأَعْرَٰفِ', reason: GOLD },
-  { sura: 7, ayah: 66, from: 'سَفَاهَةٍۢ', to: 'سَفَٰهَةٍۢ', reason: GOLD },
-  { sura: 7, ayah: 67, from: 'سَفَاهَةٌۭ', to: 'سَفَٰهَةٌۭ', reason: GOLD },
-  { sura: 7, ayah: 69, from: 'بَصْۜطَةًۭ', to: 'بَسْطَةًۭ', reason: TASHKENT },
-  { sura: 7, ayah: 133, from: 'وَٱلضَّفَادِعَ', to: 'وَٱلضَّفَٰدِعَ', reason: GOLD },
-  { sura: 7, ayah: 145, from: 'ٱلْأَلْوَاحِ', to: 'ٱلْأَلْوَٰحِ', reason: goldLike('54:13') },
-  { sura: 7, ayah: 150, from: 'ٱلْأَلْوَاحَ', to: 'ٱلْأَلْوَٰحَ', reason: goldLike('54:13') },
-  { sura: 7, ayah: 150, from: 'ٱبْنَ أُمَّ', to: 'ٱبْنَؤُمَّ', reason: JOINED },
-  { sura: 7, ayah: 154, from: 'ٱلْأَلْوَاحَ', to: 'ٱلْأَلْوَٰحَ', reason: goldLike('54:13') },
-  { sura: 7, ayah: 163, from: 'حِيتَانُهُمْ', to: 'حِيتَٰنُهُمْ', reason: GOLD },
-  { sura: 10, ayah: 15, from: 'ءَايَاتُنَا', to: 'ءَايَٰتُنَا', reason: GOLD },
-  { sura: 10, ayah: 21, from: 'ءَايَاتِنَا', to: 'ءَايَٰتِنَا', reason: GOLD },
-  { sura: 13, ayah: 4, from: 'صِنْوَانٌۭ', to: 'صِنْوَٰنٌۭ', reason: GOLD },
-  { sura: 13, ayah: 4, from: 'صِنْوَانٍۢ', to: 'صِنْوَٰنٍۢ', reason: GOLD },
-  { sura: 13, ayah: 5, from: 'أَعْنَاقِهِمْ', to: 'أَعْنَٰقِهِمْ', reason: goldLike('40:71') },
-  { sura: 13, ayah: 14, from: 'دُعَآءُ', to: 'دُعَٰٓؤُا۟', reason: goldLike('40:50') },
-  { sura: 13, ayah: 17, from: 'ٱلْأَمْثَالَ', to: 'ٱلْأَمْثَٰلَ', reason: goldLike('25:9') },
+  { sura: 7, ayah: 69, from: 'بَصْۜطَةًۭ', to: 'بَسْطَةًۭ', reason: SIN },
   { sura: 68, ayah: 1, from: 'نٓ', to: 'نُونْ', reason: NUN },
 ];
 
@@ -147,7 +126,7 @@ export function loadQuran(): Promise<Sura[]> {
         if (!res.ok) throw new Error(`Kuran metni alınamadı: ${res.status}`);
         return res.text();
       })
-      .then(file => markFixes(parse(file)));
+      .then(file => paginate(markFixes(parse(file))));
     cache.catch(() => { cache = null; }); // hata olursa yeniden denenebilsin
   }
   return cache;
