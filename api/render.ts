@@ -73,6 +73,13 @@ async function getPageMeta(pagePath: string, origin: string): Promise<PageMeta> 
 
   if (!slug) return meta;
   if (NO_INDEX_PATHS.includes(slug.split('/')[0])) return { ...meta, noIndex: true };
+  if (slug === 'mushaf') {
+    return {
+      ...meta,
+      title: `Mushafta doğrula – ${SITE_NAME}`,
+      description: 'Yazılardaki harf, kelime ve sure sayımlarını mushaf üzerinde numaralı olarak görün.',
+    };
+  }
   if (slug.length > 128 || !/^[a-zA-Z0-9_-]+$/.test(slug)) return meta;
 
   try {

@@ -51,6 +51,7 @@ import {
   Underline,
   LogOut,
   BadgeCheck,
+  BookOpen,
   PanelBottomClose,
   PanelLeftClose,
   PanelRightClose,
@@ -60,6 +61,9 @@ import {
   TableCellsSplit,
   PanelTop
 } from 'lucide-react';
+
+// Mushaf sayfası yalnızca açıldığında indirilir
+const Mushaf = React.lazy(() => import('./components/Mushaf'));
 
 interface Note {
   text: string;
@@ -129,7 +133,7 @@ interface Blog {
   coverImage?: string;
 }
 
-type Tab = 'home' | 'create';
+type Tab = 'home' | 'create' | 'mushaf';
 
 // Helper to fix Google Drive links to direct image links
 const fixDriveLink = (url: string) => {
@@ -517,7 +521,7 @@ export default function App() {
     if (typeof window !== 'undefined') {
       const path = window.location.pathname;
       const clean = path.endsWith('/') && path.length > 1 ? path.slice(0, -1) : path;
-      return clean === '/admin' ? 'create' : 'home';
+      return clean === '/admin' ? 'create' : clean === '/mushaf' ? 'mushaf' : 'home';
     }
     return 'home';
   });
@@ -599,6 +603,10 @@ export default function App() {
       }
       setActiveTab('create');
       setViewingBlog(null);
+    } else if (cleanPath === '/mushaf') {
+      setActiveTab('mushaf');
+      setViewingBlog(null);
+      setEditingBlog(null);
     } else if (cleanPath === '/' || cleanPath === '') {
       setActiveTab('home');
       setViewingBlog(null);
@@ -677,8 +685,10 @@ export default function App() {
 
   // Sekme başlığını açık olan yazıya göre güncelle
   useEffect(() => {
-    document.title = viewingBlog ? `${viewingBlog.title} – teslimolan.com` : 'teslimolan.com';
-  }, [viewingBlog]);
+    document.title = activeTab === 'mushaf'
+      ? 'Mushafta doğrula – teslimolan.com'
+      : viewingBlog ? `${viewingBlog.title} – teslimolan.com` : 'teslimolan.com';
+  }, [viewingBlog, activeTab]);
 
   const handleLoginSuccess = () => {
     setIsAuthenticated(true);
@@ -2809,6 +2819,17 @@ export default function App() {
               </div>
 
               <nav className="flex items-center gap-1 sm:gap-2 pointer-events-auto">
+                {activeTab !== 'mushaf' && (
+                  <button
+                    onClick={() => { navigate('/mushaf'); window.scrollTo(0, 0); }}
+                    className={`flex items-center justify-center gap-2 px-1 h-control bg-transparent border-0 text-sm font-medium transition-colors ${isDarkModeActive ? 'text-gray-400 hover:text-white' : 'text-gray-500 hover:text-gray-900'}`}
+                    title="Mushafta doğrula"
+                    aria-label="Mushafta doğrula"
+                  >
+                    <BookOpen size={20} />
+                    {!viewingBlog && <span>Mushaf</span>}
+                  </button>
+                )}
                 <SettingsMenu
                   theme={theme}
                   onThemeChange={setTheme}
@@ -3052,8 +3073,12 @@ export default function App() {
         </>
       )}
 
-      <main className={`flex-1 w-full mx-auto ${!editingBlog ? 'mt-16' : ''} ${editingBlog ? 'pt-0 pb-8' : `max-w-page px-4 sm:px-0 py-8`}`}>
-          {activeTab === 'home' ? (
+      <main className={`flex-1 w-full mx-auto ${!editingBlog ? 'mt-16' : ''} ${editingBlog ? 'pt-0 pb-8' : (activeTab === 'mushaf' ? 'max-w-[1360px] px-4 py-6' : 'max-w-page px-4 sm:px-0 py-8')}`}>
+          {activeTab === 'mushaf' ? (
+            <React.Suspense fallback={null}>
+              <Mushaf isDark={isDarkModeActive} isGlass={isGlassActive} />
+            </React.Suspense>
+          ) : activeTab === 'home' ? (
             <div
               key="home"
               className={viewingBlog ? "space-y-8" : `space-y-0 ${isDarkModeActive ? 'text-white' : 'text-gray-900'}`}
