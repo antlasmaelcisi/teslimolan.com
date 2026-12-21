@@ -12,7 +12,8 @@ import type { Sura, Verse } from './quran';
 // value: altıgende sıra numarası yerine yazan değer (ebced, geçiş sayısı)
 export interface Mark { n?: number; tone?: number; unit?: number; value?: number }
 
-// Blogdaki dörtlü renk örüntüsü: mavi, kırmızı, sarı, yeşil; sıra numarasıyla ilerler (1 mavi, 2 kırmızı … 5 yine mavi)
+// Blogdaki dörtlü renk örüntüsü: mavi, kırmızı, sarı, yeşil; sıra numarasıyla ilerler (1 mavi, 2 kırmızı … 5 yine mavi).
+// Harf sayımında hiç kesilmez; bir vahyin kelimeleri sayılırken (3, 8, 10, 11) her ayet maviden başlar
 export const toneOf = (n: number) => (n - 1) % 4;
 // Birden çok belirli harfi (ya da kelimeyi) sayan maddelerde ise her harfin kendi rengi vardır: Ha mavi, Mim kırmızı;
 // sıra aynıdır, beşinci harf mordur. units: sayılan her birimin rengi
@@ -37,6 +38,7 @@ export interface Result {
   per?: number; // sayılan bir birimin kaç işaretli yerden oluştuğu (52: Başlangıç Seti ve ifade)
   units: (Verse | Sura)[]; // sayılan her birimin yeri, sayım sırasıyla
   legend?: Legend; // harflerin sabit rengi varsa
+  tones?: number[]; // birimlerin rengi, sıra numarasından farklıysa (harf rengi ya da her ayette baştan başlayan döngü)
   table?: Table; // mushaftaki sayım Reşad'ın ayet ayet tablosuyla karşılaştırılıyorsa
 }
 // Reşad'ın tablosunun mushaftaki sayımla ayet ayet karşılaştırması
@@ -121,6 +123,8 @@ class Draft {
   private next = 1;
   private units: (Verse | Sura)[] = [];
   private per?: number;
+  private origin = 0; // renk döngüsünün başladığı yer
+  private verseTones?: number[];
 
   constructor(private quran: Sura[]) {}
 
@@ -141,7 +145,11 @@ class Draft {
 
   // Sıradaki birimin rengi
   private tone(label?: string) {
-    if (!this.legend || !label) return toneOf(this.next);
+    if (!this.legend || !label) {
+      const tone = toneOf(this.next - this.origin);
+      this.verseTones?.push(tone);
+      return tone;
+    }
     const tone = this.legend.labels.indexOf(label);
     this.legend.units.push(tone);
     return tone;
@@ -199,12 +207,17 @@ class Draft {
     let found = 0;
     verses.forEach(v => {
       let token = 0;
+      if (!accept) {
+        this.origin = this.next - 1; // yeni ayet maviden başlar
+        this.verseTones ??= [];
+      }
       splitWords(v.text, !accept).forEach(word => {
         const size = word.split(' ').length;
         if (!accept || accept(word)) {
           const m = this.at(v);
+          const tone = this.tone();
           m.words ??= new Map();
-          for (let i = 0; i < size; i++) m.words.set(token + i, { n: i === 0 ? this.next : undefined, unit: this.next, tone: toneOf(this.next) });
+          for (let i = 0; i < size; i++) m.words.set(token + i, { n: i === 0 ? this.next : undefined, unit: this.next, tone });
           this.units.push(this.spot(v, token, size));
           m.running = this.next++;
           found++;
@@ -291,7 +304,7 @@ class Draft {
     this.suras.forEach((_, n) => add(`Sure ${n}`, this.quran[n - 1].page));
     const byVerse = this.verses.size <= 120;
     this.spots.forEach(({ verse: v, page }) => add(byVerse ? (v.ayah ? `${v.sura}:${v.ayah}` : `Sure ${v.sura} Besmelesi`) : `Sure ${v.sura}`, page));
-    return { fixes: [], units: this.units, legend: this.legend, table: this.table, total: this.total, per: this.per, rows: this.rows, verses: this.verses, suras: this.suras, places, pages };
+    return { fixes: [], units: this.units, legend: this.legend, tones: this.legend?.units ?? this.verseTones, table: this.table, total: this.total, per: this.per, rows: this.rows, verses: this.verses, suras: this.suras, places, pages };
   }
 }
 
@@ -769,6 +782,25 @@ const closing = ({ rows, total, units, legend }: Result, last: Beat, title: stri
     ? { text: title, tally: rows.map(row => ({ label: row.label, value: row.value, tone: toneOfLabel(legend, row.label) })) }
     : { text: title, totals: [], grand: { id: 'grand', value: total, label: nineteen(total), from: { part: 'word', verse: '', n: units.length } } },
 });
+
+// Blogun tablolarında her sayı türünün rengi vardır; altyazıdaki sayılar aynı renkleri alır (renkler index.css'te)
+export type Kind = 'sure' | 'ayet' | 'harf' | 'kelime' | 'adet' | 'ayetadedi' | 'ebced' | 'kat';
+const OPERANDS: Record<string, Kind> = { sura: 'sure', ayah: 'ayet', times: 'kelime', by: 'kat', abjad: 'ebced', value: 'ebced' };
+// Sayının ne olduğu; bir işlemin ara sonucunda yoktur, o sayımın rengindedir
+export const kindOfTerm = (term: Term): Kind | undefined => OPERANDS[term.id.replace(/\d+$/, '')];
+const ROWS: Record<string, Kind> = { 'Başlangıç Seti': 'kelime', 'Başlangıçlardaki Harf': 'harf' };
+// Kendi rengi olmayan sayacın ya da toplamın neyi saydığı. Farklı şeyleri toplayan (15, 19, 51) ve sondan sıra veren (6)
+// maddelerin sonucu tablolarda da renksizdir. Mor yalnızca Kuran'ın 114 suresinin tamamınındır; daha az sure siyah kalır
+export const kindOfTotal = (claim: Claim, label?: string): Kind | undefined => {
+  if (label && ROWS[label]) return ROWS[label];
+  const { unit } = claim;
+  if (unit.startsWith('harf')) return 'harf';
+  if (unit === 'Besmele' && label === 'sure') return 'sure';
+  if (unit === 'sure') return claim.expected === 114 ? 'adet' : undefined;
+  if (unit === 'ayet') return 'ayetadedi';
+  if (unit.startsWith('ebced')) return 'ebced';
+  return ['kelime', 'geçiş', 'Besmele'].includes(unit) || unit.startsWith('yerde') ? 'kelime' : undefined;
+};
 
 // Satır bir harfe aitse rengi: "Ha" ya da "Kavm (قوم)"
 export const toneOfLabel = (legend: Legend | undefined, label: string) => {

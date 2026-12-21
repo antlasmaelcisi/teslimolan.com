@@ -38,7 +38,7 @@ export const clearSide = (side: Side, next: Beat): Side => {
 };
 
 // Çıkan parçaların yerini hemen boşaltabilmesi için dış öğe ref alır
-const Chip = forwardRef<HTMLSpanElement, { term: Term; seconds: number; tone?: number }>(({ term, seconds, tone = term.tone }, outer) => {
+const Chip = forwardRef<HTMLSpanElement, { term: Term; seconds: number; ink: string }>(({ term, seconds, ink }, outer) => {
   const ref = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -68,7 +68,7 @@ const Chip = forwardRef<HTMLSpanElement, { term: Term; seconds: number; tone?: n
       transition={{ duration: seconds ? Math.min(0.4, seconds) : 0 }}
       className="inline-flex flex-col items-center"
     >
-      <span ref={ref} className={`mushaf-term inline-block px-1 rounded-lg text-xl leading-7 font-bold tabular-nums ${tone === undefined ? '' : `mushaf-ink mushaf-tone-${tone}`}`}>{term.value}</span>
+      <span ref={ref} className={`mushaf-term inline-block px-1 rounded-lg text-xl leading-7 font-bold tabular-nums ${ink}`}>{term.value}</span>
       <span className="h-3 text-[10px] leading-3 whitespace-nowrap opacity-70">{term.label}</span>
     </motion.span>
   );
@@ -79,16 +79,16 @@ const Sign = forwardRef<HTMLSpanElement, { children: React.ReactNode; seconds: n
 ));
 
 // "a + b = c" (tek terimde op, sonucun önündeki işarettir); eksilen terimler solar, kalanlar yerine kayar
-const Sum = ({ terms, op = '+', result, open, seconds, toneOfTerm }: { terms: Term[]; op?: string; result?: Term; open?: boolean; seconds: number; toneOfTerm?: (term: Term) => number | undefined }) => (
+const Sum = ({ terms, op = '+', result, open, seconds, inkOf }: { terms: Term[]; op?: string; result?: Term; open?: boolean; seconds: number; inkOf: (term: Term) => string }) => (
   <div className="relative flex flex-wrap items-start gap-x-1 @sm:gap-x-1.5">
     <AnimatePresence mode="popLayout" initial={false}>
       {terms.flatMap((term, i) => [
         ...(i ? [<Sign key={`+${term.id}`} seconds={seconds}>{op}</Sign>] : []),
-        <Chip key={term.id} term={term} seconds={seconds} tone={term.tone ?? toneOfTerm?.(term)} />,
+        <Chip key={term.id} term={term} seconds={seconds} ink={inkOf(term)} />,
       ])}
       {open && terms.length > 0 && <Sign key="open" seconds={seconds}>{op} ?</Sign>}
       {result && terms.length > 0 && <Sign key="=" seconds={seconds}>{terms.length === 1 ? op : '='}</Sign>}
-      {result && <Chip key={result.id} term={result} seconds={seconds} tone={result.tone ?? toneOfTerm?.(result)} />}
+      {result && <Chip key={result.id} term={result} seconds={seconds} ink={inkOf(result)} />}
     </AnimatePresence>
   </div>
 );
@@ -101,12 +101,12 @@ export const SourcePanel: React.FC<{ source: Source; side: Side }> = ({ source, 
     <motion.div key={source.title} data-source-panel initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.25 }} className="max-w-full rounded-xl border border-[#1F7144]/40 bg-[#fffdf6] px-3 py-2 text-center text-[#1d1d1f] shadow-sm">
       <p className="text-xs leading-5 text-gray-600">{source.title}</p>
       <div className="flex items-center justify-center gap-3">
-        {source.total !== undefined && <span data-source="total" className="text-2xl leading-7 font-bold tabular-nums">{source.total}</span>}
+        {source.total !== undefined && <span data-source="total" className="mushaf-source-value text-2xl leading-7 font-bold tabular-nums">{source.total}</span>}
         <div dir="rtl" className={source.total === undefined ? 'grid grid-cols-7 sm:grid-cols-[repeat(14,minmax(0,1fr))] gap-x-1' : 'flex flex-wrap justify-center gap-x-1'}>
           {source.cells.map(cell => (
             <span key={cell.key} data-source={cell.key} className={`inline-flex flex-col items-center min-w-6 px-0.5 rounded transition-colors duration-300 ${cell.lit ? '' : 'text-gray-500'} ${cell.lit && source.total === undefined ? 'bg-[#1F7144]/15' : ''}`}>
               <span lang="ar" className="mushaf-source-letter">{cell.char}</span>
-              <span className="text-[10px] leading-3 tabular-nums font-bold">{cell.value}</span>
+              <span className="mushaf-source-value text-[10px] leading-3 tabular-nums font-bold">{cell.value}</span>
             </span>
           ))}
         </div>
@@ -116,8 +116,8 @@ export const SourcePanel: React.FC<{ source: Source; side: Side }> = ({ source, 
 );
 
 // Adımın sayıları: solda o anki işlem ya da sayaç, sağda biriken sonuçlar.
-// open: toplanacak başka sonuçlar da gelecek; toneOfTerm: sonucun ait olduğu sayımın rengi
-const Subtitle: React.FC<{ scene: Scene; speed: number; open: boolean; toneOfTerm?: (term: Term) => number | undefined }> = ({ scene, speed, open, toneOfTerm }) => {
+// open: toplanacak başka sonuçlar da gelecek; inkOf, inkOfCount: sayının ve harf rengi olmayan sayacın renk sınıfı
+const Subtitle: React.FC<{ scene: Scene; speed: number; open: boolean; inkOf: (term: Term) => string; inkOfCount: (label: string) => string }> = ({ scene, speed, open, inkOf, inkOfCount }) => {
   const seconds = useReducedMotion() ? 0 : 0.8 / speed;
   const first = !!scene.tally || !!scene.terms?.length;
   return (
@@ -127,17 +127,17 @@ const Subtitle: React.FC<{ scene: Scene; speed: number; open: boolean; toneOfTer
           {scene.tally.map(({ label, value, tone }) => (
             <div key={label} className="flex flex-col-reverse items-center">
               <dt className="h-3 text-[10px] leading-3 whitespace-nowrap opacity-70">{label}</dt>
-              <dd className={`px-1 leading-7 font-bold tabular-nums ${typeof value === 'string' ? 'text-sm @4xl:text-xl' : 'text-xl'} ${tone === undefined ? '' : `mushaf-ink mushaf-tone-${tone}`}`}>{value}</dd>
+              <dd className={`px-1 leading-7 font-bold tabular-nums ${typeof value === 'string' ? 'text-sm @4xl:text-xl' : 'text-xl'} ${tone === undefined ? inkOfCount(label) : `mushaf-ink mushaf-tone-${tone}`}`}>{value}</dd>
             </div>
           ))}
         </dl>
       )}
       {/* Dar yerde işlem ve sonuçlar alt alta; işlem boşken de satırı durur ki sonuçlar zıplamasın */}
-      {scene.terms && <div className="w-full @4xl:w-auto min-h-10"><Sum terms={scene.terms} op={scene.op} result={scene.result} seconds={seconds} toneOfTerm={toneOfTerm} /></div>}
+      {scene.terms && <div className="w-full @4xl:w-auto min-h-10"><Sum terms={scene.terms} op={scene.op} result={scene.result} seconds={seconds} inkOf={inkOf} /></div>}
       {scene.totals && (
         <div className={`w-full @4xl:w-auto flex items-start gap-x-2 ${first && scene.totals.length ? '@4xl:border-l @4xl:border-gray-500/30 @4xl:pl-4' : ''}`}>
           {open && scene.totals.length > 0 && <span className="hidden @sm:inline text-xs leading-7 opacity-70">Toplanacak</span>}
-          <Sum terms={scene.totals} result={scene.grand} open={open} seconds={seconds} toneOfTerm={toneOfTerm} />
+          <Sum terms={scene.totals} result={scene.grand} open={open} seconds={seconds} inkOf={inkOf} />
         </div>
       )}
     </div>

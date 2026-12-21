@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, X } from 'lucide-react';
-import FlipBook from './FlipBook';
+import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+import FlipBook, { FlipBookHandle } from './FlipBook';
 import MushafPage, { Hex, toggleNumbers, useNumbersShown } from './MushafPage';
 import Subtitle, { clearSide, Side, SourcePanel } from './Subtitle';
 import PlayerBar from './PlayerBar';
 import SeekBar from './SeekBar';
 import ClaimInfo, { hasInfo } from './ClaimInfo';
-import { beatsOf, CLAIMS, Claim, countClaim, Term, toneOf, VerseMarks } from '../lib/claims';
+import { beatsOf, CLAIMS, Claim, countClaim, kindOfTerm, kindOfTotal, Term, toneOf, VerseMarks } from '../lib/claims';
 import { tick } from '../lib/tick';
 import { narrationOf } from '../lib/narration';
 import { speak, tuneVoice } from '../lib/voice';
@@ -217,7 +217,7 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
     if (silent) { playedStep.current = step; return; }
     for (let at = playedStep.current < step ? playedStep.current : step - 1; at < step; at++) {
       const { to, turn, ms } = steps[at];
-      if (to > (steps[at - 1]?.to ?? 0)) tick(result?.legend?.units[to - 1] ?? toneOf(to), turn ? ms / speed / 1000 : undefined);
+      if (to > (steps[at - 1]?.to ?? 0)) tick(result?.tones?.[to - 1] ?? toneOf(to), turn ? ms / speed / 1000 : undefined);
     }
     playedStep.current = step;
   }, [step]);
@@ -227,7 +227,11 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
   const showBook = () => {
     if (window.innerWidth < 1024) requestAnimationFrame(() => bookRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
   };
+  const flipRef = useRef<FlipBookHandle>(null);
+  // Başka maddeye geçerken kitap kapanır, yeni maddenin sayfasında yeniden açılır
+  const shutBook = (c: Claim) => { if (c !== claim) flipRef.current?.shut(playing ? speed : 1); };
   const playClaim = (c: Claim) => {
+    shutBook(c);
     const target = countClaim(c, quran!);
     const beats = beatsOf(c, target, quran!);
     setInfoOpen(!beats.length);
@@ -243,6 +247,7 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
   };
   const selectClaim = (c: Claim) => {
     if (playing && autoNext) { playClaim(c); showBook(); return; } // sıra seçilen maddeden sürer
+    shutBook(c);
     stopPlay();
     setInfoOpen(!!c.info);
     go(countClaim(c, quran!).pages[0], c.id);
@@ -274,11 +279,11 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
   const parts = perStep ? steps.length : result?.units.length ?? 0;
   // Adım parçaları, anlattıkları sayımın kitaptaki rengindedir; sunuş ve hepsini toplayan son adımlar gridir
   const partTones = useMemo(() => {
-    if (!perStep) return result?.legend?.units;
+    if (!perStep) return result?.tones;
     const sum = steps.findIndex(s => s.scene?.grand);
     const sumText = steps[sum]?.scene?.text;
     const last = steps[steps.length - 1].to;
-    return steps.map((s, i) => (!s.to || (sum >= 0 && s.to === last && (i >= sum || s.scene?.text === sumText)) ? null : result!.legend?.units[s.to - 1] ?? toneOf(s.to)));
+    return steps.map((s, i) => (!s.to || (sum >= 0 && s.to === last && (i >= sum || s.scene?.text === sumText)) ? null : result!.tones?.[s.to - 1] ?? toneOf(s.to)));
   }, [perStep, result, steps]);
   const stepAt = (part: number) => (perStep ? part : steps.findIndex(s => s.to >= part) + 1);
   // Oynarken ya da duraklatılmışken durum korunur; başlamamış ya da bitmiş sayım oradan oynamaya başlar
@@ -362,10 +367,7 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
   }
 
   const field = `w-full h-control px-2 rounded-lg border text-sm ${isDark ? 'bg-[#2c2c2e] border-white/10 text-white' : 'bg-white border-gray-200 text-gray-900'}`;
-  const matches = result.total === claim.expected;
-  const counting = step !== null && step < steps.length; // sayım yarıda: sonuç henüz söylenmez
-  const counted = counting ? Math.floor(reached / (result.per ?? 1)) : result.total;
-  const countsTotal = !!result.table || result.units.length === result.total * (result.per ?? 1); // değilse sonuç, sayılan yerlerden ayrıca hesaplanır
+  const counting = step !== null && step < steps.length; // sayım yarıda
   const lastCounted = step ? steps[step - 1] : undefined;
   const gap = (total: number) => {
     const d = Math.round((total - claim.expected) * 100) / 100;
@@ -386,10 +388,17 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
   const status = !steps.length ? 'Bu maddede sayım yok' : step === null ? 'Oynatmaya hazır' : playing ? 'Sayım başlıyor' : 'Duraklatıldı';
   const tone = perStep && step ? partTones?.[step - 1] : undefined;
   const lastUnit = steps.at(-1)?.to ?? 0;
-  // Adım adım anlatılan maddede her ara sonuç (sum2, abjad3…) ait olduğu sayımın rengindedir
-  const toneOfTerm = (term: Term) => {
-    const unit = perStep && /^(?:sum|quotient|abjad|value|letter)(\d+)$/.exec(term.id)?.[1];
-    return unit ? toneOf(Number(unit)) : undefined;
+  // Adım adım anlatılan maddede her ara sonuç (sum2, quotient3…) ait olduğu sayımın rengindedir.
+  // Öteki sayılar blogun tablolarındaki gibi ne olduklarının rengini alır (sure mavi, ayet yeşil, ebced koyu sarı…);
+  // sayaçlar ve toplamlar da saydıkları şeyin rengindedir
+  const kindInk = (kind: ReturnType<typeof kindOfTotal>) => (kind ? `mushaf-kind mushaf-kind-${kind}` : '');
+  const inkOf = (term: Term) => {
+    const kind = kindOfTerm(term);
+    if (kind) return kindInk(kind);
+    const unit = perStep && /^(?:sum|quotient|letter)(\d+)$/.exec(term.id)?.[1];
+    const tone = term.tone ?? (unit ? toneOf(Number(unit)) : undefined);
+    if (tone !== undefined) return `mushaf-ink mushaf-tone-${tone}`;
+    return kindInk(kindOfTotal(claim, term.label));
   };
 
   const overlay = infoOpen && info ? (
@@ -411,21 +420,18 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
     <div className="px-5 pb-4 space-y-3">
       {!claim.info && (
         <>
+          {/* Artan sayı ve oynatma durumu oynatıcıdadır; kart sonucu, bir de Reşad Halife'nin sayımından farkı söyler */}
           <div className="flex flex-wrap items-baseline gap-x-2">
-            <span className={`text-2xl font-bold tabular-nums tracking-tight ${strong}`}>{counted}</span>
-            <span className={`text-sm ${muted}`}>{counting && !countsTotal ? 'işaretli yer' : claim.unit}{!counting && result.total % 19 === 0 && ` (19×${result.total / 19})`}</span>
+            <span className={`text-2xl font-bold tabular-nums tracking-tight ${strong} ${kindInk(kindOfTotal(claim))}`}>{result.total}</span>
+            <span className={`text-sm ${muted}`}>{claim.unit}{result.total % 19 === 0 && ` (19×${result.total / 19})`}</span>
           </div>
-          {/* Sayım sürerken sonucun yeri boş durur ki kart kısalıp alttaki kitabı kaydırmasın */}
-          <div className="relative">
-            {counting && <p className={`absolute inset-x-0 top-0 text-sm font-medium ${muted}`}>{playing ? 'Sayım sürüyor' : 'Sayım duraklatıldı'}</p>}
-            <div className={`space-y-3 ${counting ? 'invisible' : ''}`}>
-              <p className={`flex items-center gap-1 text-sm font-medium ${matches ? (isDark ? 'text-[#34c759]' : 'text-[#1F7144]') : 'text-[#ff3b30]'}`}>
-                {matches ? <Check size={16} className="shrink-0" /> : <X size={16} className="shrink-0" />}
-                {matches ? (result.table ? "Reşad Halife'nin sayımıyla aynı" : 'Blogdaki sayıyla aynı') : `${result.table ? "Reşad Halife'nin sayımı" : 'Blogdaki sayı'} ${claim.expected} (${gap(result.total)})`}
-              </p>
-              {result.table && <p className={`text-sm ${muted}`}>Reşad Halife'nin tablosuyla {new Set(result.table.diffs.map(d => d.ayah)).size} ayette fark var. Çalışmalar sürüyor.</p>}
-            </div>
-          </div>
+          {result.total !== claim.expected && (
+            <p className="flex items-center gap-1 text-sm font-medium text-[#ff3b30]">
+              <X size={16} className="shrink-0" />
+              {result.table ? "Reşad Halife'nin sayımı" : 'Blogdaki sayı'} {claim.expected} ({gap(result.total)})
+            </p>
+          )}
+          {result.table && <p className={`text-sm ${muted}`}>Reşad Halife'nin tablosuyla {new Set(result.table.diffs.map(d => d.ayah)).size} ayette fark var. Çalışmalar sürüyor.</p>}
         </>
       )}
       {result.pages.length > 1 && (
@@ -442,9 +448,11 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
   );
 
   return (
-    <div className="flex flex-col lg:flex-row gap-6 lg:gap-10 lg:items-start">
-      <aside className="lg:w-80 shrink-0 space-y-4">
-        <a href={BLOG.path} className={`block ${card} px-5 py-4 text-base font-bold tracking-tight ${strong}`}>{BLOG.title}</a>
+    <div className="flex flex-col lg:flex-row gap-6 lg:gap-10 lg:pb-8">
+      {/* Geniş ekranda liste kitapla aynı hizada başlar ve biter: başlık kartı tek satırlık oynatıcı kadar yüksektir,
+          alttaki not sayfa düğmelerinin satırındadır (taşan satırları dış boşluğa iner) */}
+      <aside className="lg:w-80 shrink-0 space-y-4 lg:flex lg:flex-col">
+        <a href={BLOG.path} className={`flex items-center min-[1304px]:h-27.5 shrink-0 ${card} px-5 py-4 text-base font-bold tracking-tight ${strong}`}>{BLOG.title}</a>
 
         {/* Dar ekran: açılır liste ve yalnızca seçili madde */}
         <div className="lg:hidden space-y-3">
@@ -457,9 +465,9 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
           </div>
         </div>
 
-        <div ref={listRef} data-lenis-prevent className="hidden lg:block space-y-3 overflow-y-auto overscroll-contain max-h-[calc(100vh-18rem)] min-h-80 pr-2 -mr-2" role="group" aria-label="Sayımı gösterilecek madde">
+        <div ref={listRef} data-lenis-prevent className="hidden lg:block space-y-3 overflow-y-auto overflow-x-hidden overscroll-contain flex-1 basis-0 min-h-0 -mr-6" role="group" aria-label="Sayımı gösterilecek madde">
           {CLAIMS.map(c => (
-            <div key={c.id} data-selected={c.id === claimId ? '' : undefined} className={`${card} overflow-hidden transition-colors duration-300 ${c.id === claimId ? 'mushaf-claim-selected' : ''}`}>
+            <div key={c.id} data-selected={c.id === claimId ? '' : undefined} className={`${card} w-80 overflow-hidden transition-colors duration-300 ${c.id === claimId ? 'mushaf-claim-selected' : ''}`}>
               <button
                 type="button"
                 aria-pressed={c.id === claimId}
@@ -472,7 +480,7 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
             </div>
           ))}
         </div>
-        <Source className={`hidden lg:block px-1 ${isDark ? 'text-gray-400' : 'text-gray-600'}`} />
+        <Source className={`hidden lg:block shrink-0 h-control px-1 ${isDark ? 'text-gray-400' : 'text-gray-600'}`} />
       </aside>
 
       <div ref={bookRef} className="flex-1 min-w-0 scroll-mt-20">
@@ -480,7 +488,7 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
           title={headline || `${claim.id}. ${claim.text}`}
           badge={lastCounted && typeof tone === 'number' && <Hex n={lastCounted.to} tone={tone} size={18} className="shrink-0" />}
           status={status}
-          scene={scene && <Subtitle key={claimId} scene={scene} speed={speed} open={perStep && !scene.grand && (scene.totals?.length ?? 0) < lastUnit} toneOfTerm={toneOfTerm} />}
+          scene={scene && <Subtitle key={claimId} scene={scene} speed={speed} open={perStep && !scene.grand && (scene.totals?.length ?? 0) < lastUnit} inkOf={inkOf} inkOfCount={label => kindInk(kindOfTotal(claim, label))} />}
           playLabel={steps.length || autoNext ? playLabel : 'Bu maddede sayım yok'}
           playing={playing}
           canPlay={steps.length > 0 || autoNext}
@@ -500,7 +508,7 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
           autoNext={autoNext}
           onAutoNext={() => setAutoNext(!autoNext)}
           isDark={isDark}
-          className={`${card} relative z-30 mb-3`}
+          className={`${card} relative z-30 mb-4`}
         >
           {steps.length > 0 && (
             <SeekBar
@@ -513,7 +521,7 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
             />
           )}
         </PlayerBar>
-        <FlipBook page={page} lastPage={lastPage} onPageChange={changePage} renderPage={renderPage} isDark={isDark} onOpen={setOpenPages} overlay={overlay} speed={turnSpeed} zoomKey={claimId} chapters={chapters} />
+        <FlipBook ref={flipRef} page={page} lastPage={lastPage} onPageChange={changePage} renderPage={renderPage} isDark={isDark} onOpen={setOpenPages} overlay={overlay} speed={turnSpeed} zoomKey={claimId} chapters={chapters} />
         <Source className={`lg:hidden mt-4 text-center ${isDark ? 'text-gray-400' : 'text-gray-600'}`} />
       </div>
     </div>

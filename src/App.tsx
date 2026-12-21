@@ -7,6 +7,7 @@ import { ContentEditable } from './components/ContentEditable';
 import VibrantWallpaper from './components/VibrantWallpaper';
 import SettingsMenu from './components/SettingsMenu';
 import AnimatedLogo from './components/AnimatedLogo';
+import SiteName from './components/SiteName';
 import { attachBlockSnap } from './lib/smoothScroll';
 
 // Safelist for Tailwind CSS dynamic classes:
@@ -810,6 +811,7 @@ export default function App() {
   const [isIconMenuOpen, setIsIconMenuOpen] = useState(false);
   const [isHeaderVisible, setIsHeaderVisible] = useState(true);
   const [isLogoHovered, setIsLogoHovered] = useState(false);
+  const [isNameLit, setIsNameLit] = useState(false); // stays on until the logo has turned back
   const readingBlocksRef = useRef<HTMLDivElement>(null);
   const [isHeaderFullyVisible, setIsHeaderFullyVisible] = useState(true);
   const isHeaderFullyVisibleRef = useRef(true);
@@ -2806,15 +2808,15 @@ export default function App() {
             >
               <div
                 className="flex items-center gap-3 cursor-pointer group leading-none h-10 pointer-events-auto"
-                onMouseEnter={() => setIsLogoHovered(true)}
+                onMouseEnter={() => { setIsLogoHovered(true); setIsNameLit(true); }}
                 onMouseLeave={() => setIsLogoHovered(false)}
                 onClick={() => {
                   navigate('/');
                 }}
               >
-                <AnimatedLogo className="h-10 w-auto drop-shadow-sm" isDark={isDarkModeActive} active={isLogoHovered} />
+                <AnimatedLogo className="h-10 w-auto drop-shadow-sm" isDark={isDarkModeActive} active={isLogoHovered} onRest={() => setIsNameLit(false)} />
                 {!viewingBlog && (
-                  <h1 className={`text-xl font-bold tracking-tight ${isDarkModeActive ? 'text-white group-hover:text-[#1a73e8]' : 'text-[#1F7144] group-hover:text-black'} transition-colors duration-300 hidden sm:block leading-none`}>teslimolan.com</h1>
+                  <SiteName isDark={isDarkModeActive} lit={isNameLit} className="text-xl font-bold tracking-tight hidden sm:block leading-none" />
                 )}
               </div>
 

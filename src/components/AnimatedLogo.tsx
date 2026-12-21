@@ -80,16 +80,20 @@ function outline(pr: Pair, e: number): string {
 const hex = (h: string) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 const rgb = (c: number[]) => 'rgb(' + c.map(Math.round).join(',') + ')';
 const mixRGB = (a: number[], b: number[], x: number) => a.map((v, i) => v + (b[i] - v) * x);
-const WAVE_COLORS = ['#4285f4', '#ea4335', '#fbbc04', '#34a853'].map(hex); // blue, red, yellow, green
+export const WAVE = ['#4285f4', '#ea4335', '#fbbc04', '#34a853']; // blue, red, yellow, green
+const WAVE_COLORS = WAVE.map(hex);
 const BOXES = 7;                          // clockwise from the top left
 const STEPS = (BOXES - 1) + WAVE_COLORS.length + 1;                  // each box: black → blue → red → yellow → green → black
 const BODY_FLIP = 0.08;                   // the body goes from its colour straight to the final colour right at the start
 
 const DURATION = 750;
 
-export default function AnimatedLogo({ isDark, active, className }: { isDark: boolean; active: boolean; className?: string }) {
+// onRest: the logo is back in its own colour after a hover
+export default function AnimatedLogo({ isDark, active, onRest, className }: { isDark: boolean; active: boolean; onRest?: () => void; className?: string }) {
   const svgRef = useRef<SVGSVGElement>(null);
   const state = useRef({ t: 0, target: 0, last: 0, raf: 0 });
+  const rested = useRef(onRest);
+  rested.current = onRest;
 
   const body = isDark ? '#ffffff' : '#1F7144';      // the logo's own colour in each theme
   const paper = isDark ? '#1c1c1e' : '#ffffff';     // page colour behind the white parts
@@ -123,17 +127,18 @@ export default function AnimatedLogo({ isDark, active, className }: { isDark: bo
   useEffect(() => {
     const st = state.current;
     st.target = active ? 1 : 0;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { st.t = st.target; draw.current(st.t); return; }
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { st.t = st.target; draw.current(st.t); if (!active) rested.current?.(); return; }
     const tick = (now: number) => {
       const dt = st.last ? Math.min(now - st.last, 40) : 16; st.last = now;
       st.t = st.target > st.t ? Math.min(st.target, st.t + dt / DURATION) : Math.max(st.target, st.t - dt / DURATION);
       draw.current(st.t);
-      if (st.t !== st.target) st.raf = requestAnimationFrame(tick); else { st.raf = 0; st.last = 0; }
+      if (st.t !== st.target) st.raf = requestAnimationFrame(tick); else { st.raf = 0; st.last = 0; if (!st.t) rested.current?.(); }
     };
     if (!st.raf) st.raf = requestAnimationFrame(tick);
   }, [active]);
 
-  useEffect(() => () => { cancelAnimationFrame(state.current.raf); }, []);
+  // raf is reset too: StrictMode mounts twice, and a leftover id would keep the animation from ever starting
+  useEffect(() => () => { cancelAnimationFrame(state.current.raf); state.current.raf = 0; }, []);
 
   return (
     <svg ref={svgRef} className={className} viewBox="0 0 632 592" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
