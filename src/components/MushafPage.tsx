@@ -55,13 +55,13 @@ const FOOTER = 26; // px: sure adları ve sayfa numarası
 const fontOf = (width: number) => (width * (1 - sideOf(width) * 2)) / LINE_EM;
 const lineHeightOf = (width: number, height: number) => (height - width * (TOP + BOTTOM) - FOOTER) / LINES;
 
-// Yazı boyutu ve satır yüksekliği her sayfada, sayım sırasında da aynıdır. Sayılan birimin numarası
-// üzerinde belirir, sıra ilerleyince söner; sonradan üzerine gelince (ya da dokununca) yeniden görünür.
-// Okuyan bir numaraya ya da harfe tıklayınca ekrandaki bütün numaralar kapanır, tekrar tıklayınca açılır.
-// Bütün sayfalar aynı durumu paylaşır; başka maddeye geçince numaralar yeniden açık başlar.
-const shut = { claim: '', listeners: new Set<() => void>() };
-const subscribeShut = (fn: () => void) => { shut.listeners.add(fn); return () => { shut.listeners.delete(fn); }; };
-const toggleShut = (claim: string) => { shut.claim = shut.claim === claim ? '' : claim; shut.listeners.forEach(fn => fn()); };
+// Yazı boyutu ve satır yüksekliği her sayfada, sayım sırasında da aynıdır. Sayılmış birimlerin numaraları
+// her sayfada üzerlerinde durur. Oynatıcıdaki altıgen düğmesi ya da kitaptaki bir numaraya veya harfe tıklamak
+// hepsini kapatır, tekrarı açar; kapalıyken üzerine gelinen numara yine görünür. Bütün sayfalar ve maddeler aynı durumu paylaşır.
+const numbers = { shown: true, listeners: new Set<() => void>() };
+const subscribeNumbers = (fn: () => void) => { numbers.listeners.add(fn); return () => { numbers.listeners.delete(fn); }; };
+export const toggleNumbers = () => { numbers.shown = !numbers.shown; numbers.listeners.forEach(fn => fn()); };
+export const useNumbersShown = () => useSyncExternalStore(subscribeNumbers, () => numbers.shown);
 
 // Numaralar ayrı bir katmandadır; böylece Arapça harflerin birbirine bağlanması bozulmaz.
 // Konumlar offset* ile okunur, çünkü dönen sayfadaki 3B dönüşüm getBoundingClientRect'i bozar.
@@ -69,10 +69,8 @@ const FitPage = ({ width, height, number, places, fitKey, upTo, children }: { wi
   const innerRef = useRef<HTMLDivElement>(null);
   const [labels, setLabels] = useState<Label[]>([]); // bu sayfada o ana kadar sayılanların numaraları
   const [hover, setHover] = useState<Label | null>(null);
-  // live: sayım sürüyor; done: sayım bitti, numaralar madde seçili kaldıkça görünür kalır; off: numara yok
-  const [phase, setPhase] = useState<'live' | 'done' | 'off'>('off');
-  const claim = fitKey.slice(fitKey.indexOf('-') + 1);
-  const allShut = useSyncExternalStore(subscribeShut, () => shut.claim === claim);
+  const [fontLoads, setFontLoads] = useState(0); // yazı tipi gelince harfler yer değiştirir, numaralar yeniden ölçülür
+  const allShut = !useNumbersShown();
   const hex = hexSize(width);
 
   const labelOf = (el: HTMLElement): Label => ({
@@ -96,34 +94,23 @@ const FitPage = ({ width, height, number, places, fitKey, upTo, children }: { wi
     fit();
     setHover(null);
     setLabels([]);
-    document.fonts?.addEventListener?.('loadingdone', fit);
-    return () => document.fonts?.removeEventListener?.('loadingdone', fit);
+    const onFont = () => { fit(); setFontLoads(n => n + 1); };
+    document.fonts?.addEventListener?.('loadingdone', onFont);
+    return () => document.fonts?.removeEventListener?.('loadingdone', onFont);
   }, [width, height, fitKey]);
 
   // Konumlar sayfa yeniden dizilene kadar saklanır; her adımda yalnızca yeni sayılanlar ölçülür
   const placed = useRef(new Map<number, Label>());
-  useLayoutEffect(() => placed.current.clear(), [width, height, fitKey]);
+  useLayoutEffect(() => placed.current.clear(), [width, height, fitKey, fontLoads]);
   useLayoutEffect(() => {
-    if (!(upTo > 0) || !Number.isFinite(upTo)) {
-      if (!(upTo > 0)) setLabels([]);
-      return;
-    }
+    if (!(upTo > 0)) { setLabels([]); return; }
     const marks = Array.from(innerRef.current?.querySelectorAll('[data-mark]') ?? []) as HTMLElement[];
     setLabels(marks.filter(el => Number(el.dataset.mark) <= upTo).map(el => {
       const n = Number(el.dataset.mark);
       if (!placed.current.has(n)) placed.current.set(n, labelOf(el));
       return placed.current.get(n)!;
     }));
-  }, [upTo, width, height, fitKey]);
-
-  const shownKey = useRef(fitKey);
-  useEffect(() => {
-    const other = shownKey.current !== fitKey; // başka madde ya da sayfa: önceki sayımın numaraları kalmaz
-    shownKey.current = fitKey;
-    if (upTo > 0 && Number.isFinite(upTo)) setPhase('live');
-    else if (upTo > 0 && !other) setPhase(p => (p === 'live' ? 'done' : p));
-    else setPhase('off');
-  }, [upTo, fitKey]);
+  }, [upTo, width, height, fitKey, fontLoads]);
 
   // Harfin ya da üstündeki numaranın sıra numarası
   const markAt = (target: EventTarget) => {
@@ -137,17 +124,17 @@ const FitPage = ({ width, height, number, places, fitKey, upTo, children }: { wi
   };
   const onClick = (e: React.MouseEvent) => {
     const n = Number(markAt(e.target)?.dataset.mark);
-    if (labels.some(l => l.n === n)) toggleShut(claim);
+    if (labels.some(l => l.n === n)) toggleNumbers();
   };
 
   return (
-    <div data-hex-phase={phase} className="absolute inset-0 flex flex-col" style={{ padding: `${width * TOP}px ${width * sideOf(width)}px ${width * BOTTOM}px`, '--hex': `${hex}px`, '--line': `${lineHeightOf(width, height)}px` } as React.CSSProperties}>
+    <div data-hexes={allShut ? 'shut' : 'shown'} className="absolute inset-0 flex flex-col" style={{ padding: `${width * TOP}px ${width * sideOf(width)}px ${width * BOTTOM}px`, '--hex': `${hex}px`, '--line': `${lineHeightOf(width, height)}px` } as React.CSSProperties}>
       <div aria-hidden="true" className="mushaf-rule" style={{ top: width * (TOP - RULE), bottom: width * BOTTOM + FOOTER - 6, left: width * (sideOf(width) - RULE), right: width * (sideOf(width) - RULE) }} />
       <div dir="rtl" lang="ar" className={`mushaf-text flex-1 min-h-0 flex flex-col ${number === 1 ? 'justify-center' : ''}`} onPointerOver={onPointerOver} onPointerDown={onPointerOver} onPointerLeave={() => setHover(null)} onClick={onClick}>
         <div ref={innerRef} className="relative">
           {children}
           {labels.map(l => (
-            <Hex key={l.n} n={l.n} value={l.value} size={hex} tone={l.tone} className={`mushaf-hex-live mushaf-hex-mark absolute -translate-x-1/2 -translate-y-1/2 ${l.n === upTo ? 'mushaf-hex-now' : ''} ${allShut ? (l.n === upTo ? 'mushaf-hex-flash' : 'mushaf-hex-shut') : l.n === hover?.n ? 'mushaf-hex-raised' : ''}`} style={{ left: l.x, top: l.y }} />
+            <Hex key={l.n} n={l.n} value={l.value} size={hex} tone={l.tone} className={`mushaf-hex-live mushaf-hex-mark absolute -translate-x-1/2 -translate-y-1/2 ${l.n === upTo ? 'mushaf-hex-now' : ''} ${l.n === hover?.n ? 'mushaf-hex-raised' : !allShut ? '' : l.n === upTo ? 'mushaf-hex-flash' : 'mushaf-hex-shut'}`} style={{ left: l.x, top: l.y }} />
           ))}
           {/* Üzerine gelinen numara: sayımdaki altıgen öne çıkar; sayım oynatılmadıysa aynı altıgen yerinde belirir */}
           {hover && hover.n > 0 && !labels.some(l => l.n === hover.n) && (

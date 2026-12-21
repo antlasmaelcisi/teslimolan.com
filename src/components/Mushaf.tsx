@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import FlipBook from './FlipBook';
-import MushafPage, { Hex } from './MushafPage';
+import MushafPage, { Hex, toggleNumbers, useNumbersShown } from './MushafPage';
 import Subtitle, { clearSide, Side, SourcePanel } from './Subtitle';
 import PlayerBar from './PlayerBar';
 import SeekBar from './SeekBar';
@@ -68,6 +68,7 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
   const line = step !== null ? Array.from(lines.keys()).filter(at => at < step).pop() : undefined;
   const [readLine, setReadLine] = useState<number>();
   const [silent, setSilent] = useState(false);
+  const numbersShown = useNumbersShown();
   const stepShown = useRef({ step: 0, at: 0 }); // son adımın ekrana geldiği an
   const series = useRef({ step: 0, next: -1, at: 0, turned: false }); // seri sayımın saati: step'ten sonraki adımın zamanı; turned: son adım sayfa çevirdi
   const seekedTo = useRef(-1); // şeritten atlanan adım: ondan sonraki sayım SEEK_MS bekler
@@ -246,6 +247,11 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
     setInfoOpen(!!c.info);
     go(countClaim(c, quran!).pages[0], c.id);
     showBook();
+  };
+  // Oynarken komşu madde de oynar; dururken yalnızca açılır
+  const neighbor = (by: number) => {
+    const c = CLAIMS[CLAIMS.indexOf(claim) + by];
+    return c && (() => { if (playing) { playClaim(c); showBook(); } else selectClaim(c); });
   };
   const restart = () => {
     setInfoOpen(false);
@@ -479,12 +485,16 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
           playing={playing}
           canPlay={steps.length > 0 || autoNext}
           onPlay={togglePlay}
+          onPrev={neighbor(-1)}
+          onNext={neighbor(1)}
           onRestart={step === null ? undefined : restart}
           speeds={SPEEDS}
           speed={speed}
           onSpeed={setSpeed}
           silent={silent}
           onSilent={() => setSilent(!silent)}
+          numbersShown={numbersShown}
+          onNumbers={toggleNumbers}
           infoOpen={infoOpen}
           onInfo={info ? toggleInfo : undefined}
           autoNext={autoNext}

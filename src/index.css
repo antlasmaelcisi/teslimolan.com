@@ -619,17 +619,19 @@ body.dark .mushaf-term { --flight: rgba(28, 28, 30, 0.95); }
 .mushaf-hex-live { animation: mushaf-hex-in 120ms ease-out; transition: opacity 250ms, scale 150ms; }
 .mushaf-hex-now { scale: 1.2; z-index: 1; }
 .mushaf-hex-mark { pointer-events: auto; cursor: pointer; }
+/* Görünmeyen numara imleci yakalamaz, altındaki harfe bırakır */
 .mushaf-hex-shut { opacity: 0; }
+.mushaf-hex-shut, .mushaf-hex-flash { pointer-events: none; }
 /* Numaralar kapalıyken yalnızca son sayılan belirir, kısa durur ve söner */
 @keyframes mushaf-hex-flash { 0% { opacity: 0; scale: 0.6; } 20%, 60% { opacity: 1; scale: 1.2; } 100% { opacity: 0; scale: 1.2; } }
 .mushaf-hex-flash { animation: mushaf-hex-flash 551ms ease-out forwards; }
 @media (prefers-reduced-motion: reduce) { .mushaf-hex-flash { animation: none; opacity: 1; } }
-[data-hex-phase="live"] [data-mark].mushaf-glow, [data-hex-phase="done"] [data-mark].mushaf-glow { cursor: pointer; }
-[data-hex-phase="off"] .mushaf-hex-live { opacity: 0; animation: none; transition: none; pointer-events: none; }
-[data-hex-phase="off"] .mushaf-head:hover .mushaf-hex-live { opacity: 1; }
+[data-hexes] [data-mark].mushaf-glow { cursor: pointer; }
+[data-hexes="shut"] .mushaf-head:not(:hover) .mushaf-hex-live { opacity: 0; }
+[data-hexes="shut"] .mushaf-head:not(:hover) .mushaf-hex-now { animation: mushaf-hex-flash 551ms ease-out forwards; }
 @media (prefers-reduced-motion: reduce) { .mushaf-hex-live { animation: none; transition: none; } }
 /* Üzerine gelinen numara komşularının üstüne çıkar, yanıp sönse de görünür kalır */
-.mushaf-hex-raised, [data-hex-phase] .mushaf-hex-raised { z-index: 2; opacity: 1; animation: none; transition: none; }
+.mushaf-hex-raised, [data-hexes] .mushaf-hex-raised { z-index: 2; opacity: 1; animation: none; transition: none; }
 .mushaf-frame { border-color: var(--tone); box-shadow: 0 0 14px color-mix(in srgb, var(--tone) 45%, transparent); }
 .mushaf-claim-selected, body.dark .mushaf-claim-selected { border-color: #007aff; }
 .mushaf-pager {
