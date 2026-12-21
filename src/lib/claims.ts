@@ -65,6 +65,7 @@ export interface Beat {
   scene?: Scene;
   hold?: number; // sayfa çevrilmeden önce en az bu kadar beklenir
   turn?: number; // seri sayım: sayı sayfayı beklemez, kitap bu sürede (ms) çevirerek yetişir
+  cue?: string; // seslendirmenin bu adımda okuyacağı cümlenin adı (narration.ts)
 }
 
 // Sayıları Reşad'ın tablosundan gösterilen madde
@@ -75,6 +76,7 @@ export interface Claim {
   text: string;
   expected: number;
   unit: string;
+  finding?: string; // delil bir sayı değil ilişkiyse, sonuçta sayının yerine yazılan cümle
   note?: string;
   fixed?: number[]; // yazım düzeltmeleri bu sayımı etkileyen sureler
   info?: boolean; // sayım değil, metinde gösterilen bir bilgi
@@ -279,6 +281,11 @@ class Draft {
     this.spot(v, from, size);
   }
 
+  // Sayıma katmadan, o ana kadarki son birimle birlikte yanan kelime
+  beside(v: Verse, token: number, tone: number) {
+    (this.at(v).words ??= new Map()).set(token, { unit: this.next - 1, tone });
+  }
+
   countVerses(verses: Verse[]) {
     verses.forEach(v => { this.at(v).verse = { n: this.next, tone: toneOf(this.next++) }; this.units.push(this.spot(v, v.text.split(' ').length - 1)); });
     this.total = this.next - 1;
@@ -325,12 +332,13 @@ const initials = (suras: number[], keys: string) => (q: Sura[]) => {
 };
 
 // Aynı harflerin birden çok surede, sure sure toplamı
-const perSura = (groups: { label: string; suras: number[]; keys: string }[]) => (q: Sura[]) => {
+// after: her ayetten sonra çağrılır (32: Ayn-Sin-Kaf'ın yanması)
+const perSura = (groups: { label: string; suras: number[]; keys: string }[], after?: (d: Draft, q: Sura[], sura: number, ayah: number) => void) => (q: Sura[]) => {
   const d = new Draft(q).colorBy(namesOf(groups.map(g => g.keys).join('')));
   let before = 0;
   groups.forEach(g => {
     g.suras.forEach(n => {
-      d.letters(ayahs(q, n), g.keys);
+      ayahs(q, n).forEach(v => { d.letters([v], g.keys); after?.(d, q, n, v.ayah); });
     });
     d.row(g.label, factor(d.total - before));
     before = d.total;
@@ -436,6 +444,61 @@ const labelOf = (u: Verse | Sura, quran: Sura[]) => {
   return `Sure ${sura.number}: ${sura.latin}${isSura(u) || !u.ayah ? '' : ` ${u.ayah}`}`;
 };
 
+// Seri sayımın bir yerinde durup anlatılan an; sayı ilerlemez
+const pause = (beat: Beat, cue: string, scene: Partial<Scene>, label = beat.label): Beat => ({ ...beat, cue, hold: 3000, label, scene: { ...beat.scene!, ...scene } });
+// Sayının başka bir sayımla aynı olduğunu gösteren son sahne: "57 = 57"
+const equal = (last: Beat, text: string, terms: Term[]): Beat => ({
+  ...last, ms: 1800, turn: undefined, cue: 'equal',
+  scene: { text, terms: terms.slice(0, -1), op: terms.every(t => t.value === terms[0].value) ? '=' : '≠', result: terms[terms.length - 1] },
+});
+const kafs = (q: Sura[], sura: number) => initials([sura], 'Q')(q).total;
+
+// Madde 24: Sure 42'deki sayım bitince Sure 50'dekiyle yan yana gelir
+const sameKafs = (r: Result, q: Sura[]): Beat[] => {
+  const beats = countBeats(r, q, TITLES[24], 'harf');
+  const last = beats[beats.length - 1];
+  return [...beats, closing(r, last, TITLES[24]), equal(last, 'Kaf · iki surede aynı sayı', [
+    { id: 'grand', value: r.total, label: 'Sure 42' }, { id: 'letters', value: kafs(q, 50), label: 'Sure 50' }])];
+};
+
+// Surelerin grup grup sayıldığı maddeler (25, 32): grup bitince toplamı söylenir ve sonuna kadar altyazıda durur.
+// lastSura: ilk grubun son suresi
+const byGroup = (r: Result, q: Sura[], title: string, unit: string, lastSura: number): Beat[] => {
+  const beats = countBeats(r, q, title, unit);
+  const units = r.units as Verse[];
+  const at = units.findIndex(v => v.sura > lastSura);
+  const first: Term = { id: 'row0', value: parseInt(r.rows[0].value, 10), label: r.rows[0].label };
+  const last = beats[beats.length - 1];
+  const [rows, sum] = sumRows(r, last, title);
+  return [
+    ...beats.slice(0, at),
+    pause(beats[at - 1], 'group', { text: r.rows[0].label, totals: [first] }),
+    ...beats.slice(at).map(b => ({ ...b, scene: { ...b.scene!, totals: [first] } })),
+    { ...rows, cue: 'groups' }, sum,
+  ];
+};
+const kafsAndSuras = (r: Result, q: Sura[]): Beat[] => {
+  const beats = byGroup(r, q, TITLES[25], 'harf', 42);
+  return [...beats, equal(beats[beats.length - 1], 'Kaf sayısı · sure sayısı', [
+    { id: 'grand', value: r.total, label: 'Kaf' }, { id: 'suras', value: q.length, label: "Kuran'daki sure" }])];
+};
+// Madde 32: Sure 42'nin Ha-Mim'inden sonra gelen Ayn-Sin-Kaf'ta durulur; yedi sureyi iki gruba o ayırır
+const splitByAynSinKaf = (r: Result, q: Sura[]): Beat[] => {
+  const beats = byGroup(r, q, TITLES[32], 'harf', 42);
+  const at = (r.units as Verse[]).findIndex(v => v.sura === 42 && v.ayah > 1);
+  const v = ayahs(q, 42, 2, 2)[0];
+  return [...beats.slice(0, at), pause({ ...beats[at - 1], page: v.page }, 'split', { text: '42:2 · yedi sureyi ikiye ayıran harfler', tally: [...beats[at - 1].scene!.tally!, { label: 'Ayn-Sin-Kaf', value: skeleton(v.text), tone: 2 }] }, labelOf(v, q)), ...beats.slice(at)];
+};
+// Madde 27: sayım, Kavm yerine İhvan denen tek ayette durur; sonda bunun etkilediği sayı, Sure 50'deki Kaf görünür
+const onlyIkhwan = (r: Result, q: Sura[]): Beat[] => {
+  const beats = countBeats(r, q, TITLES[27]);
+  const at = r.legend!.units.indexOf(1);
+  beats[at] = pause(beats[at], 'ihvan', { text: `${verseKey(r.units[at] as Verse)} · Kavm yerine İhvan` });
+  const last = closing(r, beats[beats.length - 1], TITLES[27]);
+  const kaf = kafs(q, 50);
+  return [...beats, last, { ...last, ms: 1800, scene: { text: 'Sure 50 · Kaf sayısı', totals: [], grand: { id: 'letters', value: kaf, label: nineteen(kaf) } } }];
+};
+
 // Madde 13: önce 74:30 görünür, sonra ardından vahyedilen Besmele'nin 19 harfi sayılır
 const nineteenThenBasmala = (r: Result, q: Sura[]): Beat[] => {
   const v = ayahs(q, 74, 30, 30)[0];
@@ -535,6 +598,8 @@ const spellMajid = (r: Result, q: Sura[]): Beat[] => {
   const grand: Term = { id: 'grand', value: r.total, label: nineteen(r.total) };
   add(n, 1400, { text: '“Mecid” · ebced değeri', source: table(n), grand });
   add(n, 2000, { text: multipleOf19(r.total), totals: [], grand });
+  beats.push(equal(beats[beats.length - 1], '“Mecid” · iki suredeki Kaf sayısı', [
+    { id: 'abjad', value: r.total, label: 'ebced' }, ...[50, 42].map(sura => ({ id: `letters${sura}`, value: kafs(q, sura), label: `Sure ${sura} · Kaf` }))]));
   return beats;
 };
 
@@ -643,11 +708,11 @@ export const CLAIMS: Claim[] = [
   { id: 12, text: 'Dördüncü vahiy (74:1-30), 19 sayısının kendisini getirir (74:30).', expected: 19, unit: '', info: true,
     note: '74:30: “Üzerinde on dokuz var.” Parlayan iki kelime “on dokuz” demektir. Bu madde bir sayım değil, ayette geçen sayıdır.',
     count: q => { const d = new Draft(q); const v = ayahs(q, 74, 30, 30)[0]; d.highlight(v, findPhrase(v, [/^تسعة$/, /^عشر$/]), 2); return d; } },
-  { id: 13, text: "Vahiy sırasına göre 74:30'da geçen 19 sayısını, 19 harfli Besmele (1:1) takip eder.", expected: 19, unit: 'harf (1:1)',
+  { id: 13, finding: '“On dokuz” kelimesini içeren ayetten sonra inen vahiy, 19 harfli Besmele\'dir.', text: "Vahiy sırasına göre 74:30'da geçen 19 sayısını, 19 harfli Besmele (1:1) takip eder.", expected: 19, unit: 'harf (1:1)',
     story: nineteenThenBasmala,
     note: 'Vahiy sırası mushaf metninden sayılamaz; burada yalnızca 74:30 ve 1:1 gösterilir.',
     count: q => { const d = new Draft(q); d.letters(ayahs(q, 1, 1, 1)); const v = ayahs(q, 74, 30, 30)[0]; d.highlight(v, findPhrase(v, [/^تسعة$/, /^عشر$/]), 2); return d; } },
-  { id: 14, text: "Besmele'nin ilk kelimesi “İsm”, Kuran'da 19 kez geçer.", expected: 19, unit: 'kelime', note: '“اسم”, “باسم” ve “الاسم” yazımları sayılır. Besmele\'deki bitişik “بسم” yazımı (madde 15) ile “اسمه” gibi ek almış ve çoğul biçimler sayılmaz.', count: name('ism') },
+  { id: 14, text: "Besmele'nin ilk kelimesi “İsm”, Kuran'da 19 kez geçer.", expected: 19, unit: 'geçiş', note: '“اسم”, “باسم” ve “الاسم” yazımları sayılır. Besmele\'deki bitişik “بسم” yazımı (madde 15) ile “اسمه” gibi ek almış ve çoğul biçimler sayılmaz.', count: name('ism') },
   { id: 15, text: "“Bsm” kelimesi kendine özgü yazılışıyla Kuran'da 3 kez geçer (1:1, 11:41, 27:30). Geçiş sayısı ile sure ve ayet numaralarının toplamı 114'tür.", expected: 114, unit: 'toplam', story: addNumbers,
     note: 'Numaralı ayetler sayılır; sure başlarındaki numarasız Besmeleler sayılmaz.',
     count: q => {
@@ -659,12 +724,12 @@ export const CLAIMS: Claim[] = [
       d.total = times + found.reduce((sum, [s, a]) => sum + s + a, 0);
       return d;
     } },
-  { id: 16, text: "Besmele'nin ikinci kelimesi “Allah”, Kuran'da 2698 kez geçer.", expected: 2698, unit: 'kelime', note: 'Sure başlarındaki numarasız Besmeleler ve “اللهم” (5 yerde) sayılmaz. 9:128-129 bu mushafta yer almaz.', count: name('allah') },
-  { id: 17, text: "Besmele'nin üçüncü kelimesi “Rahman”, Kuran'da 57 kez geçer.", expected: 57, unit: 'kelime', note: 'Sure başlarındaki numarasız Besmeleler sayılmaz. 9:128-129 bu mushafta yer almaz.', count: name('rahman') },
-  { id: 18, text: "Besmele'nin dördüncü kelimesi “Rahim”, Kuran'da 114 kez geçer.", expected: 114, unit: 'kelime', note: 'Sure başlarındaki numarasız Besmeleler sayılmaz. 9:128-129 bu mushafta yer almaz.', count: name('rahim') },
+  { id: 16, text: "Besmele'nin ikinci kelimesi “Allah”, Kuran'da 2698 kez geçer.", expected: 2698, unit: 'geçiş', note: 'Sure başlarındaki numarasız Besmeleler ve “اللهم” (5 yerde) sayılmaz. 9:128-129 bu mushafta yer almaz.', count: name('allah') },
+  { id: 17, text: "Besmele'nin üçüncü kelimesi “Rahman”, Kuran'da 57 kez geçer.", expected: 57, unit: 'geçiş', note: 'Sure başlarındaki numarasız Besmeleler sayılmaz. 9:128-129 bu mushafta yer almaz.', count: name('rahman') },
+  { id: 18, text: "Besmele'nin dördüncü kelimesi “Rahim”, Kuran'da 114 kez geçer.", expected: 114, unit: 'geçiş', note: 'Sure başlarındaki numarasız Besmeleler sayılmaz. 9:128-129 bu mushafta yer almaz.', count: name('rahim') },
   { id: 19, text: "Besmele'deki kelimelerin geçiş sayılarının çarpım faktörlerinin toplamı (1 + 142 + 3 + 6) 152'dir.", expected: 152, unit: 'toplam', story: addFactors,
     count: q => { const d = basmalaWords(q); const t = basmalaCounts(q); d.show(ayahs(q, 1, 1, 1)[0], t); Object.values(NAMES).forEach((n, i) => d.row(n.label, `${t[i]} ÷ 19 = ${factorOf(t[i])}`)); d.total = +t.reduce((a, b) => a + b / 19, 0).toFixed(2); return d; } },
-  { id: 20, text: "Besmele'deki kelimelerin geçiş sayıları (19, 2698, 57, 114), Tanrı'nın dört isminin ebced değerine karşılık gelir.", expected: 2888, unit: 'ebced toplamı', story: matchNames,
+  { id: 20, finding: 'Besmele\'deki dört kelimenin geçiş sayıları, Tanrı\'nın dört isminin ebced değerlerine denktir.', text: "Besmele'deki kelimelerin geçiş sayıları (19, 2698, 57, 114), Tanrı'nın dört isminin ebced değerine karşılık gelir.", expected: 2888, unit: 'ebced toplamı', story: matchNames,
     note: '“Yalnızca bu dört isim” ifadesi, isimlerin tam listesi mushaf metninde bulunmadığı için burada denetlenmez.',
     count: q => {
       const d = basmalaWords(q);
@@ -684,13 +749,13 @@ export const CLAIMS: Claim[] = [
     note: 'Sure 9 ve Sure 27 de sayıma dahildir.',
     count: q => { const d = new Draft(q); d.countSuras(range(9, 27)); const v = extraBasmala(q); d.highlight(v, findPhrase(v, BASMALA), 4); return d; } },
   { id: 23, text: '“Kaf” harfiyle başlayan Sure 50 içinde 57 tane “Kaf” vardır.', expected: 57, unit: 'harf', count: initials([50], 'Q') },
-  { id: 24, text: '“Kaf” harfiyle başlayan diğer tek sure olan Sure 42 içinde de 57 tane “Kaf” vardır.', expected: 57, unit: 'harf', count: initials([42], 'Q') },
-  { id: 25, text: '“Kaf” harfinin bu iki suredeki toplam geçişi 114\'tür ve Kuran\'daki sure sayısına eşittir.', expected: 114, unit: 'harf',
+  { id: 24, finding: 'Sure 42\'deki Kaf sayısı, Sure 50\'deki Kaf sayısıyla aynıdır.', text: '“Kaf” harfiyle başlayan diğer tek sure olan Sure 42 içinde de 57 tane “Kaf” vardır.', expected: 57, unit: 'harf', story: sameKafs, count: initials([42], 'Q') },
+  { id: 25, finding: 'İki suredeki toplam Kaf sayısı, Kuran\'daki sure sayısına eşittir.', text: '“Kaf” harfinin bu iki suredeki toplam geçişi 114\'tür ve Kuran\'daki sure sayısına eşittir.', expected: 114, unit: 'harf', story: kafsAndSuras,
     count: perSura([42, 50].map(n => ({ label: `Sure ${n}`, suras: [n], keys: 'Q' }))) },
-  { id: 26, text: "Sure 50'nin ilk ayeti Kuran'ı “Mecid” (Şanlı) olarak tanımlar. “Mecid” kelimesinin ebced değeri 57'dir.", expected: 57, unit: 'ebced', story: spellMajid, note: 'Kelimenin başındaki “ال” (El-) takısı hesaba katılmaz.',
+  { id: 26, finding: '“Mecid” kelimesinin ebced değeri, Kaf ile başlayan iki surenin her birindeki Kaf sayısıyla aynıdır.', text: "Sure 50'nin ilk ayeti Kuran'ı “Mecid” (Şanlı) olarak tanımlar. “Mecid” kelimesinin ebced değeri 57'dir.", expected: 57, unit: 'ebced', story: spellMajid, note: 'Kelimenin başındaki “ال” (El-) takısı hesaba katılmaz.',
     count: q => { const d = new Draft(q); const v = ayahs(q, 50, 1, 1)[0]; const values = MAJID.map(([char]) => ABJAD[char]); d.spell(v, findPhrase(v, [/^المجيد$/]), 2, values); MAJID.forEach(([char, label], i) => d.row(`${label} ${char}`, values[i])); d.total = values.reduce((a, b) => a + b, 0); return d; } },
-  { id: 27, text: "Lut'un halkı Kuran'da her yerde “Kavm” olarak anılır; yalnızca Sure 50'de “İhvan” kelimesi kullanılır.", expected: 1, unit: 'yerde “İhvan”',
-    note: "Lut adının bu iki kelimeden biriyle birlikte geçtiği ayetler işaretlenir.", count: lot },
+  { id: 27, finding: 'Lut\'un halkı yalnızca Sure 50\'de “Kavm” yerine “İhvan” diye anılır.', text: "Lut'un halkı Kuran'da her yerde “Kavm” olarak anılır; yalnızca Sure 50'de “İhvan” kelimesi kullanılır.", expected: 1, unit: 'yerde “İhvan”',
+    note: "Lut adının bu iki kelimeden biriyle birlikte geçtiği ayetler işaretlenir.", story: onlyIkhwan, count: lot },
   { id: 28, text: '“Nun” harfiyle başlayan Sure 68 içinde 133 tane “Nun” vardır.', expected: 133, unit: 'harf',
     note: '68:1\'deki Başlangıç Seti birçok mushafta “ن” olarak geçer. Reşad Halife\'nin kitabında “نون” yazılıdır; burada da öyle yazılmıştır ve iki Nun sayılır.',
     fixed: [68], count: initials([68], 'N') },
@@ -700,8 +765,8 @@ export const CLAIMS: Claim[] = [
     count: perSura([7, 19, 38].map(n => ({ label: `Sure ${n}`, suras: [n], keys: 'S' }))) },
   { id: 30, text: '“Ya-Sin” harfleriyle başlayan Sure 36 içinde bu iki harfin toplam geçişi 285\'tir.', expected: 285, unit: 'harf', note: '“Ya” sayımına ى ve ئ de girer.', count: initials([36], 'Ys') },
   { id: 31, text: "Sure 40'tan 46'ya kadar yedi sure “Ha-Mim” harfleriyle başlar. Bu iki harfin yedi suredeki toplam geçişi 2147'dir.", expected: 2147, unit: 'harf', count: hm(range(40, 46)) },
-  { id: 32, text: "Yedi “Ha-Mim” suresi, Sure 42'nin başındaki “Ayn-Sin-Kaf” harfleriyle iki gruba ayrılır (1121 + 1026).", expected: 2147, unit: 'harf',
-    count: perSura([{ label: '1. grup (40–42)', suras: [40, 41, 42], keys: 'HM' }, { label: '2. grup (43–46)', suras: [43, 44, 45, 46], keys: 'HM' }]) },
+  { id: 32, finding: 'Yedi “Ha-Mim” suresini “Ayn-Sin-Kaf” harfleri iki gruba ayırır.', text: "Yedi “Ha-Mim” suresi, Sure 42'nin başındaki “Ayn-Sin-Kaf” harfleriyle iki gruba ayrılır (1121 + 1026).", expected: 2147, unit: 'harf', story: splitByAynSinKaf,
+    count: perSura([{ label: '1. grup (40–42)', suras: [40, 41, 42], keys: 'HM' }, { label: '2. grup (43–46)', suras: [43, 44, 45, 46], keys: 'HM' }], (d, q, sura, ayah) => { if (sura === 42 && ayah === 1) d.beside(ayahs(q, 42, 2, 2)[0], 0, 2); }) },
   { id: 33, text: "Sure 42 ile onu çevreleyen surelerde (Sure 41, 42 ve 43) “Ha” ve “Mim” harflerinin toplam geçişi 1045'tir.", expected: 1045, unit: 'harf', count: hm([41, 42, 43]) },
   { id: 34, text: "Kalan dört “Ha-Mim” suresinde (Sure 40, 44, 45 ve 46) “Ha” ve “Mim” harflerinin toplam geçişi 1102'dir.", expected: 1102, unit: 'harf', count: hm([40, 44, 45, 46]) },
   { id: 35, text: "Sure 42'nin başındaki “Ayn-Sin-Kaf” harflerinin bu suredeki toplam geçişi 209'dur.", expected: 209, unit: 'harf', count: initials([42], 'asQ') },
@@ -745,7 +810,7 @@ export const CLAIMS: Claim[] = [
       d.total = letters.size + sets.size + suras.size;
       return d;
     } },
-  { id: 52, text: '“Bunlar bu kitabın mucizeleridir” ifadesi yalnızca başlangıçlarla birlikte geçer (10:1, 12:1, 13:1, 15:1, 26:2, 27:1, 28:2, 31:2).', expected: 8, unit: 'geçiş',
+  { id: 52, finding: 'Bu ifade yalnızca Kuranî Başlangıçlarla birlikte geçer.', text: '“Bunlar bu kitabın mucizeleridir” ifadesi yalnızca başlangıçlarla birlikte geçer (10:1, 12:1, 13:1, 15:1, 26:2, 27:1, 28:2, 31:2).', expected: 8, unit: 'geçiş',
     note: 'Metinde “تلك ءايت الكتب” ve 27:1\'deki “تلك ءايت القرءان” ifadeleri bütün Kuran\'da aranır. Çeviri blogundur; “ءايت” kelimesi “ayetler” diye de çevrilir.',
     story: (r, q) => afterInitials(r, q),
     count: q => {
@@ -785,7 +850,7 @@ const closing = ({ rows, total, units, legend }: Result, last: Beat, title: stri
 
 // Blogun tablolarında her sayı türünün rengi vardır; altyazıdaki sayılar aynı renkleri alır (renkler index.css'te)
 export type Kind = 'sure' | 'ayet' | 'harf' | 'kelime' | 'adet' | 'ayetadedi' | 'ebced' | 'kat';
-const OPERANDS: Record<string, Kind> = { sura: 'sure', ayah: 'ayet', times: 'kelime', by: 'kat', abjad: 'ebced', value: 'ebced' };
+const OPERANDS: Record<string, Kind> = { sura: 'sure', ayah: 'ayet', times: 'kelime', by: 'kat', abjad: 'ebced', value: 'ebced', letters: 'harf', suras: 'adet' };
 // Sayının ne olduğu; bir işlemin ara sonucunda yoktur, o sayımın rengindedir
 export const kindOfTerm = (term: Term): Kind | undefined => OPERANDS[term.id.replace(/\d+$/, '')];
 const ROWS: Record<string, Kind> = { 'Başlangıç Seti': 'kelime', 'Başlangıçlardaki Harf': 'harf' };

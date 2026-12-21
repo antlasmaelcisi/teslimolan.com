@@ -1,17 +1,18 @@
 /*
  * Seslendirme metinleri. Her cümle sahnenin bir adımına bağlıdır: sayı, oynatmadaki adımın sırasıdır
  * (0 ilk adım, -1 son adım); intro ise sayım başlamadan, mushaf daha işaretsizken okunan sunuştur.
+ * Yeri sayıma göre değişen adımların cümlesi, sahnedeki adıyla (Beat.cue) cues'ta durur.
  * Cümle, adımı ekrana geldiği anda başlar; sıradaki adım cümle bitmeden gelmez.
  *
- * Sunuş blogdaki maddenin kendisidir (BLOG); ardından sayım başlar, toplam söylenir. Soru, çağrı ("sayalım", "bakalım") ve duygu katan söz yoktur.
+ * Sunuş blogdaki maddenin kendisidir (BLOG); ardından sayım başlar, sonuç blogdaki tablonun başlığıyla söylenir (RESULTS). Soru, çağrı ("sayalım", "bakalım") ve duygu katan söz yoktur.
  * Rakam, iki nokta ve parantez kullanılmaz:
  * "110:1" yüz on bir diye, cümle sonundaki "19." on dokuzuncu diye okunur. Ayet yeri "Sure yüz onun birinci ayeti" diye söylenir:
  * sure blogdaki gibi sayıyla anılır ("Sure 68"), sıra sayısı ("-inci") yalnızca ayetlerde kullanılır.
  */
 import { listOf } from './claims';
-import type { Claim, Result } from './claims';
+import type { Beat, Claim, Result } from './claims';
 
-type Script = Record<number, string> & { intro?: string };
+type Script = Record<number, string> & { intro?: string; cues?: Record<string, string> };
 export const INTRO = -1; // sunuşun narrationOf sonucundaki sırası
 
 const ONES = ['', 'bir', 'iki', 'üç', 'dört', 'beş', 'altı', 'yedi', 'sekiz', 'dokuz'];
@@ -55,47 +56,40 @@ const sura = (numbers: number | number[], c: Case = '') => {
   return `Sure ${words.length ? `${words.join(', ')} ve ${last}` : last}`;
 };
 
-// Her sunuş aynı dizilişle kurulur: yer, sayı, öge, "vardır". Sayı mushaftan hesaplanan toplamdır.
-const FACTS: Record<number, [place: string, item: string]> = {
-  1: [`${sura(1, 'in')} birinci ayetinde`, 'harf'],
-  2: ["Kuran'da", 'sure'],
-  3: [`İlk vahiy olan ${sura(96, 'in')} ilk beş ayetinde`, 'kelime'],
-  4: [`İlk vahiy olan ${sura(96, 'in')} ilk beş ayetinde`, 'harf'],
-  5: [`İlk vahyedilen sure olan ${sura(96, 'de')}`, 'ayet'],
-  6: [`${sura(96, 'den')} Kuran'ın sonuna kadar`, 'sure'],
-  7: [`İlk vahyedilen sure olan ${sura(96, 'de')}`, 'harf'],
-  8: [`Son vahyedilen sure olan ${sura(110, 'de')}`, 'kelime'],
-  9: [`Son vahyedilen sure olan ${sura(110, 'in')} birinci ayetinde`, 'harf'],
-  10: [`İkinci vahiy olan ${sura(68, 'in')} ilk dokuz ayetinde`, 'kelime'],
-  11: [`Üçüncü vahiy olan ${sura(73, 'in')} ilk on ayetinde`, 'kelime'],
-  14: ["Kuran'da", 'İsim kelimesi'],
-  16: ["Kuran'da", 'Allah kelimesi'],
-  17: ["Kuran'da", 'Rahman kelimesi'],
-  18: ["Kuran'da", 'Rahim kelimesi'],
-  21: ["Kuran'da", 'Besmele'],
-  22: [`Başında Besmele olmayan ${sura(9, 'den')}, içinde fazladan Besmele olan ${sura(27, 'e')} kadar`, 'sure'],
-  23: [`${sura(50, 'de')}`, 'Kaf harfi'],
-  24: [`${sura(42, 'de')}`, 'Kaf harfi'],
-  25: [`${sura([42,50], 'de')}`, 'Kaf harfi'],
-  28: [`${sura(68, 'de')}`, 'Nun harfi'],
-  29: [`${sura([7,19,38], 'de')}`, 'Sad harfi'],
-  30: [`${sura(36, 'de')}`, 'Ya ve Sin harfi'],
-  31: [`${sura(40, 'den')} ${sura(46, 'e')} kadar`, 'Ha ve Mim harfi'],
-  33: [`${sura([41,42,43], 'de')}`, 'Ha ve Mim harfi'],
-  34: [`${sura([40,44,45,46], 'de')}`, 'Ha ve Mim harfi'],
-  35: [`${sura(42, 'de')}`, 'Ayn, Sin ve Kaf harfi'],
-  36: [`${sura(19, 'de')}`, 'Kef, He, Ya, Ayn ve Sad harfi'],
-  37: [`${sura([19,20,26,27,28], 'de')}, kendi Başlangıç Setlerindeki harflerden`, 'He, Ta, Sin ve Mim harfi'],
+// 9899 -> "dokuz bin sekiz yüz doksan dokuzdur"
+const isWords = (n: number) => {
+  const text = inWords(n);
+  const vowel = text.match(/[aeıioöuü](?=[^aeıioöuü]*$)/)![0];
+  const four = { a: 'ı', ı: 'ı', o: 'u', u: 'u', e: 'i', i: 'i', ö: 'ü', ü: 'ü' }[vowel];
+  return `${text}${/[fstkçşhp]$/.test(text) ? 't' : 'd'}${four}r`;
 };
 
-// Ara cümlesi olan ya da kalıba sığmayan maddeler; -1 yazılmazsa sonuç "Toplam …" diye söylenir
+// Sayımın sonunda sonucun adı ve sayı söylenir: "Harf sayısı, on dokuz." Ad, blogdaki tabloda sonucun durduğu sütunun
+// başlığıdır (başlık yoksa sonuç satırının adı). "Toplam" yalnızca birkaç sayımın toplandığı yerde söylenir.
+const RESULTS: Record<string, number[]> = {
+  'Harf sayısı': [1, 4, 7, 9],
+  'Sure sayısı': [2, 22],
+  'Kelime sayısı': [3, 8, 10, 11],
+  'Ayet sayısı': [5],
+  'Sondan sıra': [6],
+  'Ortak sayı': [13],
+  "Kuran'daki geçiş sayısı": [14, 16, 17, 18],
+  'Besmele sayısı': [21],
+  'Kaf sayısı': [23, 24],
+  'Toplam Kaf sayısı': [25],
+  'Nun sayısı': [28],
+  'Toplam Sad sayısı': [29],
+  'Toplam geçiş sayısı': [30, 31, 32, 33, 34, 35, 36, 37],
+};
+const nameOfResult = (id: number) => Object.keys(RESULTS).find(name => RESULTS[name].includes(id)) ?? 'Toplam';
+
+// Ara cümlesi olan ya da kalıba sığmayan maddeler; -1 yazılmazsa sonuç RESULTS'taki adıyla söylenir
 const SCRIPTS: Record<number, Script> = {
   13: {
     0: `${sura(74, 'in')} otuzuncu ayetinde on dokuz sayısı vardır.`,
     1: 'Vahiy sırasında bu ayetten sonra on dokuz harfli Besmele vardır.',
   },
   15: {
-    intro: "Kuran'da kendine özgü yazılışıyla üç Bism kelimesi vardır.",
     0: 'Birinci geçiş.',
     1: `${sura(1)},`,
     2: 'birinci ayet.',
@@ -113,7 +107,6 @@ const SCRIPTS: Record<number, Script> = {
     [-1]: 'On dokuzun tam altı katı.',
   },
   19: {
-    intro: "Besmele'de dört kelime vardır.",
     0: 'Birinci kelime, İsim.',
     1: 'Geçiş sayısı, on dokuz.',
     2: 'Bölü on dokuz.',
@@ -130,11 +123,10 @@ const SCRIPTS: Record<number, Script> = {
     16: 'Geçiş sayısı, yüz on dört.',
     17: 'Bölü on dokuz.',
     18: 'Altı.',
-    21: 'Toplam yüz elli iki.',
+    21: 'Çarpanların toplamı, yüz elli iki.',
     [-1]: 'On dokuzun tam sekiz katı.',
   },
   20: {
-    intro: "Besmele'deki dört kelimenin geçiş sayılarına eşit dört Tanrı ismi vardır.",
     0: 'Birinci kelime, İsim.',
     1: 'Geçiş sayısı, on dokuz.',
     2: 'Vahid isminin ebced değeri,',
@@ -151,12 +143,20 @@ const SCRIPTS: Record<number, Script> = {
     16: 'Geçiş sayısı, yüz on dört.',
     17: 'Cami isminin ebced değeri,',
     18: 'yüz on dört.',
-    20: 'Toplam iki bin sekiz yüz seksen sekiz.',
-    [-1]: 'On dokuzun tam yüz elli iki katı.',
+    20: 'Ebced değerlerinin toplamı, iki bin sekiz yüz seksen sekiz.',
+    [-1]: 'On dokuzun tam yüz elli iki katı. Kelimelerin geçiş sayıları, bu dört ismin ebced değerine karşılık gelir.',
   },
   21: {
     8: `${sura(9, 'in')} başında Besmele yoktur.`,
     27: `${sura(27, 'in')} otuzuncu ayetinde fazladan bir Besmele vardır.`,
+  },
+  24: { cues: { equal: `${sura(50, 'de')} de elli yedi tane Kaf vardır.` } },
+  25: {
+    cues: {
+      group: `${sura(42, 'de')} elli yedi tane Kaf vardır.`,
+      groups: `${sura(50, 'de')} elli yedi tane Kaf vardır.`,
+      equal: "Bu, Kuran'daki sure sayısına eşittir.",
+    },
   },
   26: {
     0: `${sura(50, 'in')} birinci ayetinde Mecid kelimesi vardır.`,
@@ -168,28 +168,32 @@ const SCRIPTS: Record<number, Script> = {
     6: 'on.',
     7: 'Dal,',
     8: 'dört.',
-    9: 'Toplam elli yedi.',
-    [-1]: 'On dokuzun tam üç katı.',
+    9: 'Ebced değeri, elli yedi.',
+    [-2]: 'On dokuzun tam üç katı.',
+    cues: { equal: 'Bu, Kaf ile başlayan iki suredeki Kaf sayısıyla aynıdır.' },
   },
   27: {
-    intro: "Kuran'da Lut'un halkı için on iki Kavm kelimesi, bir İhvan kelimesi vardır.",
-    [-1]: 'Toplam on iki Kavm, bir İhvan.',
+    [-2]: 'On iki yerde Kavm, bir yerde İhvan. İhvan kelimesi yalnızca Sure ellide kullanılır.',
+    [-1]: 'Sure ellideki Kaf sayısı, elli yedi. On dokuzun tam üç katı.',
+    cues: { ihvan: `${sura(50, 'in')} on üçüncü ayetinde Lut'un halkı için Kavm değil, İhvan kelimesi kullanılır.` },
   },
   32: {
-    intro: `${sura(40, 'den')} ${sura(42, 'e')} kadar bin yüz yirmi bir, ${sura(43, 'den')} ${sura(46, 'e')} kadar bin yirmi altı Ha ve Mim harfi vardır.`,
+    cues: {
+      split: `${sura(42, 'in')} başında, Ha Mim harflerinden sonra Ayn Sin Kaf harfleri gelir. Yedi Ha Mim suresi bu harflerle iki gruba ayrılır.`,
+      group: `Birinci grup, ${sura(42)} ile biter. Ha ve Mim harflerinin bu gruptaki geçiş sayısı, bin yüz yirmi bir. On dokuzun tam elli dokuz katı.`,
+      groups: 'Ha ve Mim harflerinin ikinci gruptaki geçiş sayısı, bin yirmi altı. On dokuzun tam elli dört katı.',
+    },
   },
   // Her geçişte Başlangıç Seti (çift adım) ve ifade (tek adım) yanar
   52: {
-    intro: "Bunlar bu kitabın mucizeleridir ifadesi Kuran'da sekiz yerde geçer.",
     ...Object.fromEntries(([[10, 1, 1], [12, 1, 1], [13, 1, 1], [15, 1, 1], [26, 1, 2], [27, 1, 1], [28, 1, 2], [31, 1, 2]] as const).flatMap(([number, set, at], i) => [
       [2 * i, `${sura(number, 'in')} ${ordinal(set)} ayetinde Başlangıç Seti vardır.`],
       [2 * i + 1, set === at ? 'İfade aynı ayette, Başlangıç Setinin hemen ardından gelir.' : 'İfade, Başlangıç Ayetinden hemen sonraki ayettedir.'],
     ])),
-    [-1]: 'Toplam sekiz geçiş. İfadenin geçtiği sekiz yerin hepsi bir Başlangıç Setinin ardındadır.',
+    [-1]: 'İfade sekiz yerde geçer. Sekizi de bir Başlangıç Setinin ardındadır.',
   },
   51: {
-    intro: 'Kuranî Başlangıçlarda on dört farklı harf, on dört farklı Başlangıç Seti ve yirmi dokuz Başlangıçlı Sure vardır.',
-    [-1]: 'Toplam elli yedi. On dokuzun tam üç katı.',
+    [-1]: 'Bu üç sayının toplamı, elli yedi. On dokuzun tam üç katı.',
   },
 };
 
@@ -219,28 +223,27 @@ const BLOG: Record<number, string> = {
   20: "Besmele'deki kelimelerin geçiş sayıları, Tanrı'nın dört isminin ebced değerine karşılık gelir.",
   21: "Besmele Sure dokuzda yoktur, ancak Sure yirmi yedinin otuzuncu ayetinde fazladan bir Besmele bulunur. Böylece Kuran'daki Besmele sayısı yüz on dörttür.",
   22: "Besmele'nin eksik olduğu Sure dokuz ile fazladan bulunduğu Sure yirmi yedi arasında on dokuz sure vardır.",
-  23: 'Kaf harfiyle başlayan Sure elli içinde elli yedi tane Kaf vardır.',
-  24: 'Kaf harfiyle başlayan diğer tek sure olan Sure kırk iki içinde de elli yedi tane Kaf vardır.',
+  23: 'Kaf harfiyle başlayan Sure ellide elli yedi tane Kaf vardır.',
+  24: 'Kaf harfiyle başlayan diğer tek sure olan Sure kırk ikide de elli yedi tane Kaf vardır.',
   25: "Kaf harfinin bu iki suredeki toplam geçişi yüz on dörttür ve Kuran'daki sure sayısına eşittir.",
-  26: "Sure ellinin ilk ayeti Kuran'ı Mecid, yani Şanlı olarak tanımlar. Mecid kelimesinin ebced değeri elli yedidir.",
-  27: "Lut'un halkı Kuran'da her yerde Kavm olarak anılır; yalnızca Sure ellide İhvan kelimesi kullanılır.",
-  28: 'Nun harfiyle başlayan Sure altmış sekiz içinde yüz otuz üç tane Nun vardır.',
+  26: "Sure ellinin ilk ayeti Kuran'ı Mecid, yani Şanlı olarak tanımlar. Mecid kelimesinin ebced değeri elli yedidir ve bu, Kaf ile başlayan iki suredeki Kaf sayısıyla aynıdır.",
+  27: "Lut'un halkı Kuran'da her yerde Kavm olarak anılır; yalnızca Sure ellide İhvan kelimesi kullanılır. Bu, Sure ellideki Kaf sayısını doğrudan etkiler.",
+  28: 'Nun harfiyle başlayan Sure altmış sekizde yüz otuz üç tane Nun vardır.',
   29: 'Sad harfi Sure yedi, on dokuz ve otuz sekizin başında yer alır. Bu harfin üç suredeki toplam geçişi yüz elli ikidir.',
-  30: 'Ya Sin harfleriyle başlayan Sure otuz altı içinde bu iki harfin toplam geçişi iki yüz seksen beştir.',
+  30: 'Ya Sin harfleriyle başlayan Sure otuz altıda bu iki harfin toplam geçişi iki yüz seksen beştir.',
   31: 'Sure kırktan kırk altıya kadar yedi sure Ha Mim harfleriyle başlar. Bu iki harfin yedi suredeki toplam geçişi iki bin yüz kırk yedidir.',
-  32: 'Yedi Ha Mim suresi, Sure kırk ikinin başındaki Ayn Sin Kaf harfleriyle bin yüz yirmi bir ve bin yirmi altı olarak iki gruba ayrılır.',
+  32: 'Yedi Ha Mim suresi, Sure kırk ikinin başındaki Ayn Sin Kaf harfleriyle iki gruba ayrılır.',
   33: 'Sure kırk iki ile onu çevreleyen surelerde, yani Sure kırk bir, kırk iki ve kırk üçte, Ha ve Mim harflerinin toplam geçişi bin kırk beştir.',
   34: 'Kalan dört Ha Mim suresinde, yani Sure kırk, kırk dört, kırk beş ve kırk altıda, Ha ve Mim harflerinin toplam geçişi bin yüz ikidir.',
   35: 'Sure kırk ikinin başındaki Ayn Sin Kaf harflerinin bu suredeki toplam geçişi iki yüz dokuzdur.',
   36: 'Sure on dokuz, yani Meryem suresi, Kef He Ya Ayn Sad harfleriyle başlar. Bu beş harfin suredeki toplam geçişi yedi yüz doksan sekizdir.',
-  37: 'He, Ta He, Ta Sin ve Ta Sin Mim başlangıçları Sure on dokuz, yirmi, yirmi altı, yirmi yedi ve yirmi sekizde iç içe geçer. Bu harflerin beş suredeki toplam geçişi bin yedi yüz altmış yedidir.',
-  51: 'On dört farklı Arapça harf, Kuranî Başlangıçların on dört farklı setini oluşturur ve yirmi dokuz surenin başında yer alır.',
-  52: 'Bunlar bu kitabın mucizeleridir ifadesi yalnızca başlangıçlarla birlikte geçer.',
+  37: 'He, Ta He, Ta Sin ve Ta Sin Mim başlangıçları Sure on dokuz, yirmi, yirmi altı, yirmi yedi ve yirmi sekizde iç içe geçmiş bir yapı oluşturur. Bu harflerin beş suredeki toplam geçişi bin yedi yüz altmış yedidir.',
+  51: 'On dört farklı Arapça harf, Kuranî Başlangıçların on dört farklı setini oluşturur ve yirmi dokuz surenin başında yer alır. Bu üç sayının toplamı elli yedidir.',
+  52: 'Kuran, Kuranî Başlangıçları kitabın mucizesi olarak tanımlar. Bunlar bu kitabın mucizeleridir ifadesi yalnızca başlangıçlarla birlikte geçer.',
 };
 
-const scriptOf = ({ id, unit, partial, expected }: Claim, { total, rows, table }: Result): Script => {
-  const fact = FACTS[id];
-  const closing = `Toplam ${inWords(total)} ${unit.split(' (')[0]}.${total % 19 || total === 19 ? '' : ` On dokuzun tam ${inWords(total / 19)} katı.`}`;
+const scriptOf = ({ id, partial, expected }: Claim, { total, rows, table }: Result): Script => {
+  const closing = `${nameOfResult(id)}, ${inWords(total)}.${total % 19 || total === 19 ? '' : ` On dokuzun tam ${inWords(total / 19)} katı.`}`;
   if (partial && table) {
     const { sura: number, set } = partial;
     const claimed = table.resad.reduce((a, b) => a + b, 0);
@@ -251,26 +254,29 @@ const scriptOf = ({ id, unit, partial, expected }: Claim, { total, rows, table }
     // Sondan başa doğru: withDiffs'in sayımdan sonraki adımlarıyla aynı sırada
     const ending = [
       `${capital(counts(rows.map(row => Number(row.value))))}.`,
-      `Mushafta toplam ${inWords(total)} harf sayılmıştır. ${nineteen(total)}`,
-      `Reşad Halife'nin kitabında ${counts(table.resad)}, toplam ${inWords(claimed)} harf yazılmıştır. ${nineteen(claimed)}`,
+      `Mushaftaki toplam geçiş sayısı, ${inWords(total)}. ${nineteen(total)}`,
+      `Reşad Halife'nin kitabında ${counts(table.resad)} yazılmıştır. Toplam geçiş sayısı, ${inWords(claimed)}. ${nineteen(claimed)}`,
       ...table.diffs.map((d, i) => `${i ? `${capital(ordinal(d.ayah))} ayette` : `${sura(number, 'in')} ${ordinal(d.ayah)} ayetinde`} Reşad Halife ${inWords(d.table)} ${d.label} yazmıştır, mushafta ${inWords(d.mushaf)} ${d.label} sayılmıştır.`),
       gaps.length
-        ? `Mushafta, Reşad Halife'nin sayımına göre ${gaps.map(g => `${g.label} sayısı ${more(g.n)}`).join('. ')}.${total === claimed ? ' Toplam aynıdır.' : ` Toplam ${more(total - claimed).replace(' ', ' harf ')}.`} Çalışmalar sürmektedir.`
-        : `${table.diffs.length ? 'Ayetlerdeki farklar birbirini dengeler. ' : ''}Mushaftaki toplam, Reşad Halife'nin toplamıyla aynıdır.`,
+        ? `Mushafta, Reşad Halife'nin sayımına göre ${gaps.map(g => `${g.label} sayısı ${more(g.n)}`).join('. ')}.${total === claimed ? ' Toplam geçiş sayısı aynıdır.' : ` Toplam geçiş sayısı ${more(total - claimed)}.`} Çalışmalar sürmektedir.`
+        : `${table.diffs.length ? 'Ayetlerdeki farklar birbirini dengeler. ' : ''}Mushaftaki toplam geçiş sayısı, Reşad Halife'nin kitabındakiyle aynıdır.`,
     ];
     return {
-      intro: `${set.join(' ')} harfleriyle başlayan ${sura(number)} içinde bu harflerin toplam geçişi ${inWords(expected)}.`,
+      intro: `${set.join(' ')} harfleriyle başlayan ${sura(number, 'de')} bu harflerin toplam geçişi${id === 45 ? `, ${sura(10, 'de')}ki ile aynıdır: ${inWords(expected)}` : ` ${isWords(expected)}`}.`,
       ...Object.fromEntries(ending.map((text, i) => [i - ending.length, text])),
     };
   }
-  return { ...(fact && { intro: `${fact[0]} ${inWords(total)} ${fact[1]} vardır.` }), [-1]: closing, ...SCRIPTS[id], ...(BLOG[id] && { intro: BLOG[id] }) };
+  return { [SCRIPTS[id]?.cues?.equal ? -2 : -1]: closing, ...SCRIPTS[id], ...(BLOG[id] && { intro: BLOG[id] }) };
 };
 
 // Cümlenin ses dosyasının adı (uzantısız)
 export const recordingName = (text: string) => Array.from(text).reduce((h, ch) => (Math.imul(h, 31) + ch.codePointAt(0)!) >>> 0, 7).toString(36);
 
 // Adım sırası -> cümle
-export function narrationOf(claim: Claim, result: Result, steps: number): Map<number, string> {
-  const lines = Object.entries(scriptOf(claim, result)).map(([k, text]) => [k === 'intro' ? INTRO : Number(k) < 0 ? steps + Number(k) : Number(k), text] as const);
+export function narrationOf(claim: Claim, result: Result, steps: Beat[]): Map<number, string> {
+  const { cues, intro, ...script } = scriptOf(claim, result);
+  const lines = Object.entries(script as Record<string, string>).map(([k, text]) => [Number(k) < 0 ? steps.length + Number(k) : Number(k), text] as const);
+  if (intro) lines.push([INTRO, intro]);
+  steps.forEach(({ cue }, i) => { if (cue && cues?.[cue]) lines.push([i, cues[cue]]); });
   return new Map(lines.sort((a, b) => a[0] - b[0]));
 }

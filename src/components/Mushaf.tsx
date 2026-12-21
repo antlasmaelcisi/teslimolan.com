@@ -64,7 +64,7 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
   const [turnWait, setTurnWait] = useState(0); // seri sayımda sayfa çevrilip numara beklenirken saat yeniden kurulur
   const steps = useMemo(() => (quran && result ? beatsOf(claim, result, quran) : []), [quran, result, claim]);
   // Seslendirme: en son gelen cümle (line) okunup bitene (readLine) kadar sıradaki adım bekler
-  const lines: Map<number, string> = useMemo(() => (result && steps.length ? narrationOf(claim, result, steps.length) : new Map<number, string>()), [claim, result, steps]);
+  const lines: Map<number, string> = useMemo(() => (result && steps.length ? narrationOf(claim, result, steps) : new Map<number, string>()), [claim, result, steps]);
   const line = step !== null ? Array.from(lines.keys()).filter(at => at < step).pop() : undefined;
   const [readLine, setReadLine] = useState<number>();
   const [silent, setSilent] = useState(false);
@@ -420,11 +420,11 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
     <div className="px-5 pb-4 space-y-3">
       {!claim.info && (
         <>
-          {/* Artan sayı ve oynatma durumu oynatıcıdadır; kart sonucu, bir de Reşad Halife'nin sayımından farkı söyler */}
-          <div className="flex flex-wrap items-baseline gap-x-2">
+          {/* Artan sayı ve oynatma durumu oynatıcıdadır; kart sonucu (delil bir ilişkiyse sayı yerine onu), bir de Reşad Halife'nin sayımından farkı söyler */}
+          {claim.finding && result.total === claim.expected ? <p className={`text-base font-bold leading-snug ${strong}`}>{claim.finding}</p> : <div className="flex flex-wrap items-baseline gap-x-2">
             <span className={`text-2xl font-bold tabular-nums tracking-tight ${strong} ${kindInk(kindOfTotal(claim))}`}>{result.total}</span>
             <span className={`text-sm ${muted}`}>{claim.unit}{result.total % 19 === 0 && ` (19×${result.total / 19})`}</span>
-          </div>
+          </div>}
           {result.total !== claim.expected && (
             <p className="flex items-center gap-1 text-sm font-medium text-[#ff3b30]">
               <X size={16} className="shrink-0" />
