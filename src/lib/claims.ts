@@ -752,9 +752,9 @@ export const CLAIMS: Claim[] = [
   { id: 24, finding: 'Sure 42\'deki Kaf sayısı, Sure 50\'deki Kaf sayısıyla aynıdır.', text: '“Kaf” harfiyle başlayan diğer tek sure olan Sure 42 içinde de 57 tane “Kaf” vardır.', expected: 57, unit: 'harf', story: sameKafs, count: initials([42], 'Q') },
   { id: 25, finding: 'İki suredeki toplam Kaf sayısı, Kuran\'daki sure sayısına eşittir.', text: '“Kaf” harfinin bu iki suredeki toplam geçişi 114\'tür ve Kuran\'daki sure sayısına eşittir.', expected: 114, unit: 'harf', story: kafsAndSuras,
     count: perSura([42, 50].map(n => ({ label: `Sure ${n}`, suras: [n], keys: 'Q' }))) },
-  { id: 26, finding: '“Mecid” kelimesinin ebced değeri, Kaf ile başlayan iki surenin her birindeki Kaf sayısıyla aynıdır.', text: "Sure 50'nin ilk ayeti Kuran'ı “Mecid” (Şanlı) olarak tanımlar. “Mecid” kelimesinin ebced değeri 57'dir.", expected: 57, unit: 'ebced', story: spellMajid, note: 'Kelimenin başındaki “ال” (El-) takısı hesaba katılmaz.',
+  { id: 26, finding: '“Mecid” kelimesinin ebced değeri, Kaf ile başlayan iki surenin her birindeki Kaf sayısıyla aynıdır.', text: "Sure 50'nin ilk ayeti Kuran'ı “Mecid” (Şanlı) olarak tanımlar. “Mecid” kelimesinin ebced değeri 57'dir ve bu, “Kaf” ile başlayan iki suredeki “Kaf” sayısıyla aynıdır.", expected: 57, unit: 'ebced', story: spellMajid, note: 'Kelimenin başındaki “ال” (El-) takısı hesaba katılmaz.',
     count: q => { const d = new Draft(q); const v = ayahs(q, 50, 1, 1)[0]; const values = MAJID.map(([char]) => ABJAD[char]); d.spell(v, findPhrase(v, [/^المجيد$/]), 2, values); MAJID.forEach(([char, label], i) => d.row(`${label} ${char}`, values[i])); d.total = values.reduce((a, b) => a + b, 0); return d; } },
-  { id: 27, finding: 'Lut\'un halkı yalnızca Sure 50\'de “Kavm” yerine “İhvan” diye anılır.', text: "Lut'un halkı Kuran'da her yerde “Kavm” olarak anılır; yalnızca Sure 50'de “İhvan” kelimesi kullanılır.", expected: 1, unit: 'yerde “İhvan”',
+  { id: 27, finding: 'Lut\'un halkı yalnızca Sure 50\'de “Kavm” yerine “İhvan” diye anılır.', text: "Lut'un halkı Kuran'da her yerde “Kavm” olarak anılır; yalnızca Sure 50'de “İhvan” kelimesi kullanılır. Bu, Sure 50'deki “Kaf” sayısını doğrudan etkiler.", expected: 1, unit: 'yerde “İhvan”',
     note: "Lut adının bu iki kelimeden biriyle birlikte geçtiği ayetler işaretlenir.", story: onlyIkhwan, count: lot },
   { id: 28, text: '“Nun” harfiyle başlayan Sure 68 içinde 133 tane “Nun” vardır.', expected: 133, unit: 'harf',
     note: '68:1\'deki Başlangıç Seti birçok mushafta “ن” olarak geçer. Reşad Halife\'nin kitabında “نون” yazılıdır; burada da öyle yazılmıştır ve iki Nun sayılır.',
@@ -784,7 +784,7 @@ export const CLAIMS: Claim[] = [
   partial(42, 31, 'ALM', 817),
   partial(43, 32, 'ALM', 570),
   partial(44, 10, 'ALR', 2489),
-  partial(45, 11, 'ALR', 2489),
+  { ...partial(45, 11, 'ALR', 2489), text: "“Elif-Lam-Ra” harfleriyle başlayan Sure 11'de bu harflerin toplam geçişi, Sure 10'daki ile aynıdır: 2489." },
   partial(46, 12, 'ALR', 2375),
   partial(47, 14, 'ALR', 1197),
   partial(48, 15, 'ALR', 912),
@@ -810,7 +810,7 @@ export const CLAIMS: Claim[] = [
       d.total = letters.size + sets.size + suras.size;
       return d;
     } },
-  { id: 52, finding: 'Bu ifade yalnızca Kuranî Başlangıçlarla birlikte geçer.', text: '“Bunlar bu kitabın mucizeleridir” ifadesi yalnızca başlangıçlarla birlikte geçer (10:1, 12:1, 13:1, 15:1, 26:2, 27:1, 28:2, 31:2).', expected: 8, unit: 'geçiş',
+  { id: 52, finding: 'Bu ifade yalnızca Kuranî Başlangıçlarla birlikte geçer.', text: 'Kuran, Kuranî Başlangıçları kitabın mucizesi olarak tanımlar. “Bunlar bu kitabın mucizeleridir” ifadesi yalnızca başlangıçlarla birlikte geçer (10:1, 12:1, 13:1, 15:1, 26:2, 27:1, 28:2, 31:2).', expected: 8, unit: 'geçiş',
     note: 'Metinde “تلك ءايت الكتب” ve 27:1\'deki “تلك ءايت القرءان” ifadeleri bütün Kuran\'da aranır. Çeviri blogundur; “ءايت” kelimesi “ayetler” diye de çevrilir.',
     story: (r, q) => afterInitials(r, q),
     count: q => {
