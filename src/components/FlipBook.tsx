@@ -105,7 +105,8 @@ const FlipBook = ({ page, lastPage, onPageChange, renderPage, isDark, onOpen, ov
       const { board, stack } = frameOf(isDouble);
       const width = stage.clientWidth - (board + stack) * 2;
       const ratio = isDouble ? 1.45 : 1.6;
-      const maxH = Math.max(440, window.innerHeight - 64 - 120);
+      // Üst çubuk, sayfa düğmeleri ve oynatıcı kitapla birlikte ekrana sığsın
+      const maxH = Math.max(440, window.innerHeight - 64 - 120 - 112);
       const pageW = Math.floor(Math.min(isDouble ? width / 2 : width, maxH / ratio));
       const next = { w: pageW, h: Math.floor(pageW * ratio), double: isDouble };
       setSize(s => (s.w === next.w && s.h === next.h && s.double === next.double ? s : next));

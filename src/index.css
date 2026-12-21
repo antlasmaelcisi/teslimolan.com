@@ -576,13 +576,19 @@ table td em {
 .mushaf-ayah path { fill: var(--ring); }
 .mushaf-ayah text { font-family: var(--font-sans); font-weight: 700; fill: #1d1d1f; }
 /* Blogdaki dörtlü renk örüntüsü: sayılan her birim sırayla mavi, kırmızı, sarı, yeşil */
-.mushaf-tone-0 { --tone: #4285f4; }
-.mushaf-tone-1 { --tone: #ea4335; }
-.mushaf-tone-2 { --tone: #fbbc04; }
-.mushaf-tone-3 { --tone: #34a853; }
-.mushaf-tone-4 { --tone: #af52de; }
+:root { --mushaf-tone-0: #4285f4; --mushaf-tone-1: #ea4335; --mushaf-tone-2: #fbbc04; --mushaf-tone-3: #34a853; --mushaf-tone-4: #af52de; }
+.mushaf-tone-0 { --tone: var(--mushaf-tone-0); }
+.mushaf-tone-1 { --tone: var(--mushaf-tone-1); }
+.mushaf-tone-2 { --tone: var(--mushaf-tone-2); }
+.mushaf-tone-3 { --tone: var(--mushaf-tone-3); }
+.mushaf-tone-4 { --tone: var(--mushaf-tone-4); }
 /* Koyu altyazı zemininde harfin rengi, okunacak kadar açılarak */
 .mushaf-count { color: color-mix(in srgb, var(--tone) 75%, #ffffff); }
+/* Oynatıcıdaki altyazı: sayımın rengi, kartın zemininde okunacak kadar koyulaşır (karanlıkta açılır) */
+.mushaf-ink { color: color-mix(in srgb, var(--tone) 65%, #1d1d1f); }
+body.dark .mushaf-ink { color: color-mix(in srgb, var(--tone) 75%, #ffffff); }
+.mushaf-term { --flight: rgba(255, 255, 255, 0.95); }
+body.dark .mushaf-term { --flight: rgba(28, 28, 30, 0.95); }
 .mushaf-glow { color: var(--tone, #0062cc); text-shadow: 0 0 10px color-mix(in srgb, var(--tone, #0062cc) 55%, transparent); }
 /* Sarı, krem kâğıtta okunsun: bir ton koyu ve parlamasız (altıgenler özgün sarıda kalır) */
 .mushaf-glow.mushaf-tone-2 { color: color-mix(in srgb, #fbbc04 45%, #bf9000); text-shadow: none; }

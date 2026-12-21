@@ -22,7 +22,7 @@ const AyahNumber: React.FC<{ n: number; id: string; mark?: Mark; lit: boolean; r
 
 // Altıgen sıra numarası ya da değer (value); büyük sayılarda yana doğru uzar
 const hexUnits = (n: number) => 26 + Math.max(0, String(n).length - 2) * 8;
-const Hex: React.FC<{ n: number; value?: number; size: number; tone?: number; className?: string; style?: React.CSSProperties }> = ({ n, value = n, size, tone = 0, className = '', style }) => {
+export const Hex: React.FC<{ n: number; value?: number; size: number; tone?: number; className?: string; style?: React.CSSProperties }> = ({ n, value = n, size, tone = 0, className = '', style }) => {
   const w = hexUnits(value);
   return (
     <svg
