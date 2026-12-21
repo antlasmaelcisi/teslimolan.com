@@ -541,7 +541,7 @@ const addNumbers = (r: Result, q: Sura[]): Beat[] => {
   const grand: Term = { id: 'grand', value: r.total, label: nineteen(r.total) };
   totals.push({ id: 'times', value: n, label: 'geçiş', from: { part: 'word', verse: verseKey(end), n } });
   add(end, n, 1400, { text: 'Geçiş sayısı' });
-  add(end, n, 1600, { text: 'Geçiş sayısı', grand });
+  add(end, n, 1600, { text: 'Bunların toplamı', grand });
   add(end, n, 1800, { text: multipleOf19(r.total), terms: undefined, totals: [], grand });
   return beats;
 };
@@ -860,7 +860,7 @@ export const kindOfTotal = (claim: Claim, label?: string): Kind | undefined => {
   if (label && ROWS[label]) return ROWS[label];
   const { unit } = claim;
   if (unit.startsWith('harf')) return 'harf';
-  if (unit === 'Besmele' && label === 'sure') return 'sure';
+  if (unit === 'Besmele' && label === 'sure') return 'adet';
   if (unit === 'sure') return claim.expected === 114 ? 'adet' : undefined;
   if (unit === 'ayet') return 'ayetadedi';
   if (unit.startsWith('ebced')) return 'ebced';
