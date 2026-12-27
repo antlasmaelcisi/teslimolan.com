@@ -582,17 +582,17 @@ table td em {
 /* İmlecin altındaki ayet renksiz, çok saydam bir camla; tıklanan ayet daha dolgun, beyaz bir camla çizilir (apple-glass). Cam burada bulanıklaştırmasızdır: kâğıt düz renktir,
    backdrop-filter ise yazıyı ayrı katmana alıp kalınlığını oynatır. Yatayda pay bırakılmaz ki kelimeler yerinden oynamasın */
 .mushaf-cover, .mushaf-leaf {
+  --secim-mavisi: rgba(0, 122, 255, 0.35);
   --cam: rgba(255, 255, 255, 0.5);
   --cam-kenar: inset 0 0 0 1px rgba(255, 255, 255, 0.65), 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 1px 5px rgba(0, 0, 0, 0.16);
 }
-.mushaf-verse { cursor: pointer; border-radius: 0.45em; background-color: var(--fosfor, transparent); box-shadow: var(--fosfor-kenar, none); }
+.mushaf-verse { cursor: pointer; border-radius: 0.45em; background: var(--secim, none) var(--fosfor, transparent); box-shadow: var(--fosfor-kenar, none); }
 .mushaf-verse[data-fosfor] {
   background-color: var(--fosfor, rgba(255, 255, 255, 0.2));
   box-shadow: var(--fosfor-kenar, inset 0 0 0 1px rgba(255, 255, 255, 0.5), 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.08));
 }
-/* Seçimin köşeleri yuvarlanamaz; fosforunki de düzleşir ki seçim köşeden taşmasın */
-.mushaf-cover[data-secim] .mushaf-verse { border-radius: 0; }
-.mushaf-verse ::selection, .mushaf-verse::selection { background: rgba(0, 122, 255, 0.35); }
+/* Tarayıcının seçim boyası yuvarlanamaz ve satır sonuna taşar; mavi onun yerine ayetin zeminine çizilir (AyahTools, --secim) */
+.mushaf-verse ::selection, .mushaf-verse::selection { background: transparent; }
 .mushaf-ayah { user-select: none; -webkit-user-select: none; }
 .mushaf-ayah { position: relative; display: inline-block; width: 1.45em; height: 1.45em; margin: 0 0.04em; vertical-align: -0.41em; line-height: 0; --ring: #1F7144; }
 .mushaf-ayah svg { display: block; width: 100%; height: 100%; overflow: visible; }
@@ -645,9 +645,9 @@ body.dark .mushaf-term { --flight: rgba(28, 28, 30, 0.95); }
 .mushaf-running { position: absolute; z-index: 1; left: 50%; bottom: 100%; translate: -50% 0; padding: 0.25em 0.5em; border-radius: 6px; background: rgba(0, 0, 0, 0.8); font: 700 12px/1 var(--font-sans); font-variant-numeric: tabular-nums; color: #ffffff; opacity: 0; pointer-events: none; }
 .mushaf-ayah:hover .mushaf-running { opacity: 1; }
 /* Standart satır: her sayfada aynı yükseklik; iki kenara yaslanır, surenin son satırı ise sağdan başlayıp kendi genişliğinde kalır */
-/* Satır kutusu yazının kendi yüksekliğindedir ve ortada durur: seçimin mavisi satır kutusunu, fosfor yazıyı boyar; böylece ikisi aynı yükseklikte olur */
+/* Satır kutusu yazının kendi yüksekliğindedir ve ortada durur */
 .mushaf-line { height: var(--line); line-height: normal; align-content: center; white-space: nowrap; }
-/* Alt satıra geçen seçimde tarayıcı satır sonunu da boyar; o boya bu görünmez harfe düşer, fosforun dışına taşmaz */
+/* Alt satıra geçen seçimde tarayıcı satır sonunu da boyar; o boya bu görünmez harfe düşer ve çizilmez */
 .mushaf-line-end { user-select: text; -webkit-user-select: text; }
 .mushaf-line-end::selection { background: transparent; }
 .mushaf-line-full { text-align: justify; text-align-last: justify; }

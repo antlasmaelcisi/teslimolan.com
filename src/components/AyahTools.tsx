@@ -18,18 +18,64 @@ const rangeInBook = () => {
   return ayahOf(selection.anchorNode) || ayahOf(selection.focusNode) ? selection.getRangeAt(0) : null;
 };
 
+// Ayet parçasındaki yazılar ve seçimin içinde kalan aralıkları; ayet numarası yazıdan sayılmaz
+function* textIn(part: HTMLElement, range?: Range): Generator<[node: Node, from: number, to: number]> {
+  const walker = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.parentElement!.closest('.mushaf-ayah') || (range && !range.intersectsNode(node))) continue;
+    yield [node, range?.startContainer === node ? range.startOffset : 0, range?.endContainer === node ? range.endOffset : node.textContent!.length];
+  }
+}
+
+// Seçimin değdiği satırlar; seçim tıklanan ayetin dışına sürüklense de yalnızca o ayetinkiler sayılır
+const partsIn = (book: HTMLElement, range: Range) =>
+  Array.from(book.querySelectorAll<HTMLElement>(`[aria-hidden="false"] [data-ayet="${book.dataset.marked}"]`)).filter(part => range.intersectsNode(part));
+
+// Sürükleme bitince seçimin kendisi de ayetin ucuna çekilir
+const trimSelection = (book: HTMLElement) => {
+  const range = rangeInBook();
+  if (!range) return;
+  const pieces = partsIn(book, range).flatMap(part => [...textIn(part, range)]).filter(([, from, to]) => from < to);
+  const selection = window.getSelection()!;
+  if (!pieces.length) return selection.removeAllRanges();
+  const [first, from] = pieces[0];
+  const [last, , to] = pieces[pieces.length - 1];
+  if (range.startContainer !== first || range.startOffset !== from || range.endContainer !== last || range.endOffset !== to) selection.setBaseAndExtent(first, from, last, to);
+};
+
+// Seçimin mavisini ayetin kendi zeminine çizer. Tarayıcının seçim boyası yuvarlanamaz; zemin ise camın yumuşak köşelerinde kesilir.
+// Yerler yüzdedir, yakınlaştırınca ya da boyut değişince kaymaz.
+const paintSelection = (book: HTMLElement) => {
+  const range = rangeInBook();
+  const paints = new Map<HTMLElement, string>();
+  if (range) partsIn(book, range).forEach(part => {
+    let left = Infinity;
+    let right = -Infinity;
+    for (const [node, from, to] of textIn(part, range)) {
+      if (from === to) continue;
+      const piece = document.createRange();
+      piece.setStart(node, from);
+      piece.setEnd(node, to);
+      const box = piece.getBoundingClientRect();
+      if (!box.width) continue;
+      left = Math.min(left, box.left);
+      right = Math.max(right, box.right);
+    }
+    if (left >= right) return;
+    const box = part.getBoundingClientRect();
+    const at = (x: number) => `${(((x - box.left) / box.width) * 100).toFixed(2)}%`;
+    paints.set(part, `linear-gradient(to right, transparent ${at(left)}, var(--secim-mavisi) ${at(left)} ${at(right)}, transparent ${at(right)})`);
+  });
+  book.querySelectorAll<HTMLElement>('.mushaf-verse[style*="--secim"]').forEach(part => { if (!paints.has(part)) part.style.removeProperty('--secim'); });
+  paints.forEach((paint, part) => part.style.setProperty('--secim', paint));
+};
+
 // Ayetlerin metni: satır sonları boşluk olur, her ayet kendi satırında durur; ayet numaraları metne katılmaz
 const textOf = (parts: Iterable<HTMLElement>, range?: Range) => {
   const verses = new Map<string, string>();
   for (const part of parts) {
-    const walker = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
     let text = '';
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      if (node.parentElement!.closest('.mushaf-ayah') || (range && !range.intersectsNode(node))) continue;
-      const from = range?.startContainer === node ? range.startOffset : 0;
-      const to = range?.endContainer === node ? range.endOffset : undefined;
-      text += node.textContent!.slice(from, to);
-    }
+    for (const [node, from, to] of textIn(part, range)) text += node.textContent!.slice(from, to);
     const key = part.dataset.ayet!;
     verses.set(key, `${verses.get(key) ?? ''} ${text}`);
   }
@@ -99,16 +145,26 @@ const AyahTools = ({ openPages, textOfAyah }: AyahToolsProps) => {
     const onOver = (e: PointerEvent) => { if (e.pointerType === 'mouse' && !e.buttons) hover(ayahOf(e.target as Node)); };
     const onLeave = () => hover();
     let down = { x: 0, y: 0 };
+    let pressed: Element | null = null; // yakınlaştırılmış kitap fareyi tutar ve tıklama kitaba yazılır; ayet, basılan yerden bulunur
     let hadRange = false; // seçimi kaldırmak için yapılan tıklama ayetin işaretini kaldırmaz
     const onDown = (e: PointerEvent) => {
       down = { x: e.clientX, y: e.clientY };
+      pressed = e.target as Element;
       hadRange = !!rangeInBook();
       // Eski seçimin üstüne basınca tarayıcı onu taşımaya kalkar; yeni seçim baştan başlasın
       if (hadRange && e.pointerType === 'mouse' && e.button === 0 && !e.shiftKey) window.getSelection()!.removeAllRanges();
+      // Ayetten başlayan sürükleme kitabın dışındaki yazıları da seçmesin
+      if (e.pointerType === 'mouse' && e.button === 0 && book.dataset.marked && ayahOf(pressed)?.dataset.ayet === book.dataset.marked) document.body.style.userSelect = 'none';
+    };
+    const onUp = () => {
+      if (!document.body.style.userSelect) return;
+      trimSelection(book);
+      document.body.style.userSelect = '';
     };
     const onClick = (e: MouseEvent) => {
-      if ((e.target as Element).closest('[data-hex], button') || rangeInBook() || Math.hypot(e.clientX - down.x, e.clientY - down.y) > MOVED) return;
-      const key = ayahOf(e.target as Node)?.dataset.ayet ?? null;
+      const target = pressed ?? (e.target as Element);
+      if (target.closest('[data-hex], button') || rangeInBook() || Math.hypot(e.clientX - down.x, e.clientY - down.y) > MOVED) return;
+      const key = ayahOf(target)?.dataset.ayet ?? null;
       setMarked(old => (old === key && !hadRange ? null : key));
     };
     const onKey = (e: KeyboardEvent) => {
@@ -116,11 +172,13 @@ const AyahTools = ({ openPages, textOfAyah }: AyahToolsProps) => {
       if (rangeInBook()) window.getSelection()!.removeAllRanges();
       setMarked(null);
     };
-    const onSelect = () => { book.toggleAttribute('data-secim', !!rangeInBook()); };
+    const onSelect = () => paintSelection(book);
     book.addEventListener('pointerover', onOver);
     book.addEventListener('pointerleave', onLeave);
     book.addEventListener('pointerdown', onDown);
     book.addEventListener('click', onClick);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
     document.addEventListener('keydown', onKey);
     document.addEventListener('selectionchange', onSelect);
     return () => {
@@ -129,6 +187,9 @@ const AyahTools = ({ openPages, textOfAyah }: AyahToolsProps) => {
       book.removeEventListener('pointerleave', onLeave);
       book.removeEventListener('pointerdown', onDown);
       book.removeEventListener('click', onClick);
+      onUp();
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('selectionchange', onSelect);
     };
@@ -158,8 +219,7 @@ const AyahTools = ({ openPages, textOfAyah }: AyahToolsProps) => {
       const range = rangeInBook();
       // Başka yerde seçim varsa ya da bir kutuya yazılıyorsa karışılmaz
       if (!range && (!marked || !window.getSelection()?.isCollapsed || (e.target as Element).closest?.('input, textarea, [contenteditable="true"]'))) return;
-      const parts = Array.from(root.current!.closest<HTMLElement>('.mushaf-cover')!.querySelectorAll<HTMLElement>('[aria-hidden="false"] [data-ayet]')) as HTMLElement[];
-      const copy = range ? textOf(parts.filter(part => range.intersectsNode(part)), range) : textOfAyah(marked!);
+      const copy = range ? textOf(partsIn(root.current!.closest<HTMLElement>('.mushaf-cover')!, range), range) : textOfAyah(marked!);
       if (!copy) return;
       e.clipboardData?.setData('text/plain', copy);
       e.preventDefault();
