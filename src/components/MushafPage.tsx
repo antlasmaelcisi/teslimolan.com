@@ -24,6 +24,7 @@ const AyahNumber: React.FC<{ n: number; id: string; mark?: Mark; lit: boolean; r
 const hexUnits = (n: number) => 26 + Math.max(0, String(n).length - 2) * 8;
 export const Hex: React.FC<{ n: number; value?: number; size: number; tone?: number; className?: string; style?: React.CSSProperties }> = ({ n, value = n, size, tone = 0, className = '', style }) => {
   const w = hexUnits(value);
+  const points = w === 26 ? '13,1.5 24,7.75 24,20.25 13,26.5 2,20.25 2,7.75' : `9,2 ${w - 9},2 ${w - 1.5},14 ${w - 9},26 9,26 1.5,14`;
   return (
     <svg
       viewBox={`0 0 ${w} 28`}
@@ -32,7 +33,9 @@ export const Hex: React.FC<{ n: number; value?: number; size: number; tone?: num
       className={`mushaf-hex mushaf-tone-${tone} ${className}`}
       style={{ width: (size * w) / 26, height: size * 1.08, ...style }}
     >
-      <polygon points={w === 26 ? '13,1.5 24,7.75 24,20.25 13,26.5 2,20.25 2,7.75' : `9,2 ${w - 9},2 ${w - 1.5},14 ${w - 9},26 9,26 1.5,14`} />
+      {/* Işıltı: dışa doğru seyrelen üç soluk halka */}
+      {[12, 8, 5].map(width => <polygon key={width} points={points} className="mushaf-hex-glow" strokeWidth={width} />)}
+      <polygon points={points} className="mushaf-hex-body" />
       <text x={w / 2} y="14.5" textAnchor="middle" dominantBaseline="central" fontSize={13}>{value}</text>
     </svg>
   );
@@ -45,6 +48,11 @@ const isLit = (m: Mark, upTo: number) => (m.n ?? m.unit ?? 0) <= upTo;
 
 interface Place { sura: number; rest: string }
 interface Label { n: number; value: number; tone: number; x: number; y: number }
+
+// Sayılan birimin üstündeki numara. Sayım ilerlerken yalnızca durumu değişenler yeniden çizilir (bir maddede 285'e varır)
+const PlacedHex = React.memo(({ label: { n, value, tone, x, y }, size, state }: { label: Label; size: number; state: string }) => (
+  <Hex n={n} value={value} size={size} tone={tone} className={`mushaf-hex-live mushaf-hex-mark absolute -translate-x-1/2 -translate-y-1/2 ${state}`} style={{ left: x, top: y }} />
+));
 
 // Sayfanın yan boşluğu (genişliğin katı); telefonda yazı büyüsün diye daralır
 const sideOf = (width: number) => (width < 360 ? 0.07 : 0.105);
@@ -69,6 +77,9 @@ const FitPage = ({ width, height, number, places, fitKey, upTo, children }: { wi
   const innerRef = useRef<HTMLDivElement>(null);
   const [labels, setLabels] = useState<Label[]>([]); // bu sayfada o ana kadar sayılanların numaraları
   const [hover, setHover] = useState<Label | null>(null);
+  // Üzerine gelinmiş son sayılan numara: numaralar kapalıyken imleç çekilince yeniden yanıp sönmez
+  const [seen, setSeen] = useState(0);
+  useEffect(() => setSeen(0), [upTo]);
   const [fontLoads, setFontLoads] = useState(0); // yazı tipi gelince harfler yer değiştirir, numaralar yeniden ölçülür
   const allShut = !useNumbersShown();
   const hex = hexSize(width);
@@ -121,6 +132,7 @@ const FitPage = ({ width, height, number, places, fitKey, upTo, children }: { wi
   const onPointerOver = (e: React.PointerEvent) => {
     const el = markAt(e.target);
     setHover(el ? labelOf(el) : null);
+    if (el && Number(el.dataset.mark) === upTo) setSeen(upTo);
   };
   const onClick = (e: React.MouseEvent) => {
     const n = Number(markAt(e.target)?.dataset.mark);
@@ -134,7 +146,7 @@ const FitPage = ({ width, height, number, places, fitKey, upTo, children }: { wi
         <div ref={innerRef} className="relative">
           {children}
           {labels.map(l => (
-            <Hex key={l.n} n={l.n} value={l.value} size={hex} tone={l.tone} className={`mushaf-hex-live mushaf-hex-mark absolute -translate-x-1/2 -translate-y-1/2 ${l.n === upTo ? 'mushaf-hex-now' : ''} ${l.n === hover?.n ? 'mushaf-hex-raised' : !allShut ? '' : l.n === upTo ? 'mushaf-hex-flash' : 'mushaf-hex-shut'}`} style={{ left: l.x, top: l.y }} />
+            <PlacedHex key={l.n} label={l} size={hex} state={`${l.n === upTo ? 'mushaf-hex-now' : ''} ${l.n === hover?.n ? 'mushaf-hex-raised' : !allShut ? '' : l.n === upTo && l.n !== seen ? 'mushaf-hex-flash' : 'mushaf-hex-shut'}`} />
           ))}
           {/* Üzerine gelinen numara: sayımdaki altıgen öne çıkar; sayım oynatılmadıysa aynı altıgen yerinde belirir */}
           {hover && hover.n > 0 && !labels.some(l => l.n === hover.n) && (
@@ -235,12 +247,15 @@ const MushafPage = ({ quran, page, claimId, width, height, verses: marks, suras,
     );
   };
 
+  // Başlıktaki numara için de aynısı: imleç çekilince yeniden yanıp sönmez
+  const [seenHead, setSeenHead] = useState(0);
+  useEffect(() => setSeenHead(0), [upTo]);
   const renderHead = (sura: Sura) => {
     const order = suras.get(sura.number);
     const lit = !!order && order <= upTo;
     const tone = lit ? `mushaf-tone-${toneOf(order)}` : '';
     return (
-      <div data-unit={order} className={`mushaf-head relative px-[0.8em] rounded-lg border flex items-center justify-between gap-3 transition-colors duration-300 ${lit ? `mushaf-frame ${tone}` : 'border-black/20'}`}>
+      <div data-unit={order} data-seen={lit && order === seenHead ? '' : undefined} onPointerEnter={() => { if (lit && order === upTo) setSeenHead(order); }} className={`mushaf-head relative px-[0.8em] rounded-lg border flex items-center justify-between gap-3 transition-colors duration-300 ${lit ? `mushaf-frame ${tone}` : 'border-black/20'}`}>
         <span className={lit ? `mushaf-glow ${tone}` : ''}>{sura.name}</span>
         {gap && sura.number === 9 && <span dir="ltr" lang="tr" className="mushaf-gap">Besmele yok</span>}
         {lit && <Hex n={order} tone={toneOf(order)} size={hexSize(width) * 1.2} className={`mushaf-hex-live shrink-0 ${order === upTo ? 'mushaf-hex-now' : ''}`} />}

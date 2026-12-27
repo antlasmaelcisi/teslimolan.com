@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, us
 import { animate, useReducedMotion } from 'motion/react';
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react';
 import { createCover } from '../lib/bookCover';
-import { createCurl, Curl } from '../lib/pageCurl';
+import { createCurl, Curl, sharpStyles } from '../lib/pageCurl';
 
 /*
  * Sağdan sola açılan kitap. Geniş alanda iki sayfa (tek numara sağda, çift numara solda),
@@ -33,7 +33,9 @@ interface Turn {
 }
 
 // Kapağın sayfalardan taşan payı ve yanlarda görünen kâğıt kalınlığı (px)
-const frameOf = (double: boolean) => (double ? { board: 11, stack: 13 } : { board: 6, stack: 7 });
+const frameOf = (double: boolean) => (double ? { board: 12, stack: 12 } : { board: 6, stack: 7 });
+// Ekran ölçeği %125 gibi bir değerdeyken de tam piksele denk gelen en küçük uzunluk (px)
+const pixelStep = () => [1, 2, 3, 4, 5, 10].find(n => Math.abs(n * devicePixelRatio - Math.round(n * devicePixelRatio)) < 0.01) ?? 1;
 const TURN_SECONDS = 1.1;
 const SHUT_SECONDS = 0.8; // kapağın kapanması ve açılması
 const COVER_MS = 500; // kapalı kitabın görünme süresi
@@ -45,6 +47,13 @@ const turnFaces = ({ from, to, forward }: Turn, double: boolean) => (
 );
 const SINGLE_ANGLE = 125; // tek sayfada yaprak bu açıya gelince gözden kaybolur
 const MAX_ZOOM = 4;
+const MELT_MS = 180;
+// Hareketi biten kopya birden silinmez, yerine gelen duran sayfanın üstünde erir: kopyada ve duran sayfada harfler
+// piksellere kıl payı farklı oturduğu için birden değişince yazı sıçramış ya da kalınlaşmış görünür
+const clearMelt = (el: HTMLElement) => { el.getAnimations().forEach(a => a.cancel()); el.replaceChildren(); };
+const melt = (el: HTMLElement) => {
+  el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: MELT_MS, easing: 'linear', fill: 'forwards' }).onfinish = () => clearMelt(el);
+};
 const HOLD_DELAY_MS = 400; // basılı tutunca seri ilerleme bu kadar sonra başlar
 const HOLD_EVERY_MS = 170;
 
@@ -83,6 +92,8 @@ const FlipBook = ({ ref, page, lastPage, onPageChange, renderPage, isDark, onOpe
   const nearShadowRef = useRef<HTMLDivElement>(null);
   const farShadowRef = useRef<HTMLDivElement>(null);
   const curl = useRef<Curl | null>(null);
+  const meltRef = useRef<HTMLDivElement>(null);
+  const landed = useRef(false); // yaprak ya da kapak hareketini sonuna kadar bitirdi
   const progress = useRef(0);
   const controls = useRef<{ stop: () => void } | null>(null);
   const drag = useRef<{ x: number; toRight: boolean; turn: Turn | null } | null>(null);
@@ -104,11 +115,25 @@ const FlipBook = ({ ref, page, lastPage, onPageChange, renderPage, isDark, onOpe
   const [cover, setCover] = useState<'closing' | 'closed' | 'opening' | null>(null);
   const [coverTouched, setCoverTouched] = useState(0); // kapalıyken yeniden istenirse bekleme baştan başlar
   const sceneRef = useRef<HTMLDivElement>(null);
+  const groundRef = useRef<HTMLDivElement>(null);
   const scene = useRef<{ paint: (closed: number) => void; closed: number; pace: number; motion?: { stop: () => void } } | null>(null);
 
   useEffect(() => {
     if (w) onOpen(turn || cover ? [] : double ? [current, current + 1] : [current]);
   }, [w, double, current, turn, cover, onOpen]);
+
+  // Kitabın sol üst köşesini tam piksele oturtur; iki pikselin arasında kalırsa duran ve dönen yazı farklı yöne yuvarlanır
+  const bookRef = useRef<HTMLDivElement>(null);
+  const align = useCallback(() => {
+    const book = bookRef.current;
+    if (!book) return;
+    book.style.left = book.style.top = '0px';
+    const { left, top } = book.getBoundingClientRect();
+    const off = (v: number) => `${Math.round(v * devicePixelRatio) / devicePixelRatio - v}px`;
+    book.style.left = off(left);
+    book.style.top = off(top);
+  }, []);
+  useLayoutEffect(align, [align, w, h, double, turn, cover]);
 
   useLayoutEffect(() => {
     const stage = stageRef.current;
@@ -120,9 +145,12 @@ const FlipBook = ({ ref, page, lastPage, onPageChange, renderPage, isDark, onOpe
       const ratio = isDouble ? 1.45 : 1.6;
       // Üst çubuk, sayfa düğmeleri ve oynatıcı kitapla birlikte ekrana sığsın
       const maxH = Math.max(440, window.innerHeight - 64 - 120 - 128);
-      const pageW = Math.floor(Math.min(isDouble ? width / 2 : width, maxH / ratio));
-      const next = { w: pageW, h: Math.floor(pageW * ratio), double: isDouble };
+      const unit = pixelStep();
+      const whole = (v: number) => Math.floor(v / unit) * unit;
+      const pageW = whole(Math.min(isDouble ? width / 2 : width, maxH / ratio));
+      const next = { w: pageW, h: whole(pageW * ratio), double: isDouble };
       setSize(s => (s.w === next.w && s.h === next.h && s.double === next.double ? s : next));
+      align();
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -132,7 +160,7 @@ const FlipBook = ({ ref, page, lastPage, onPageChange, renderPage, isDark, onOpe
       observer.disconnect();
       window.removeEventListener('resize', measure);
     };
-  }, []);
+  }, [align]);
 
   // İlerlemeyi (0–1) çevrilen yaprağa ve altındaki sayfalara düşen gölgeye uygular
   const paint = useCallback((value: number, t: Turn) => {
@@ -159,9 +187,11 @@ const FlipBook = ({ ref, page, lastPage, onPageChange, renderPage, isDark, onOpe
   useLayoutEffect(() => setReady(turn), [turn]);
   useLayoutEffect(() => {
     const host = leafRef.current;
-    const faceOf = (p: number) => pageEls.current.get(p)?.firstElementChild ?? null;
+    const faceOf = (p: number) => pageEls.current.get(p)?.querySelector('.mushaf-paper') ?? null;
     const front = turn && faceOf(turnFaces(turn, double).front);
     if (!turn || ready !== turn || !host || !front) return;
+    if (meltRef.current) clearMelt(meltRef.current);
+    landed.current = false;
     curl.current = createCurl({
       host, front, back: double ? faceOf(turnFaces(turn, double).back) : null, width: w, height: h,
       hinge: double && !turn.forward ? 'left' : 'right', maxAngle: double ? 180 : SINGLE_ANGLE,
@@ -169,7 +199,12 @@ const FlipBook = ({ ref, page, lastPage, onPageChange, renderPage, isDark, onOpe
     paint(progress.current, turn);
     return () => {
       curl.current = null;
-      host.replaceChildren();
+      // Tek sayfada dönüp giden yaprak zaten görünmez olmuştur
+      if (landed.current && meltRef.current && host.style.opacity !== '0') {
+        meltRef.current.replaceChildren(...host.children);
+        melt(meltRef.current);
+      } else host.replaceChildren();
+      landed.current = false;
     };
   }, [ready, turn, paint, double, w, h, zoomKey]); // çevirirken madde değişirse yaprak yenilenir
 
@@ -182,6 +217,7 @@ const FlipBook = ({ ref, page, lastPage, onPageChange, renderPage, isDark, onOpe
       onComplete: () => {
         controls.current = null;
         progress.current = 0;
+        landed.current = true;
         setTurn(null);
         if (complete) setShown(t.to);
       },
@@ -209,10 +245,12 @@ const FlipBook = ({ ref, page, lastPage, onPageChange, renderPage, isDark, onOpe
 
   const drawCover = (pace: number, closed: number) => {
     const { board, stack } = frameOf(double);
-    const faceOf = (p: number) => pageEls.current.get(p)?.firstElementChild ?? null;
+    clearMelt(sceneRef.current!);
+    landed.current = false;
+    const faceOf = (p: number) => pageEls.current.get(p)?.querySelector('.mushaf-paper') ?? null;
     const paint = createCover({
-      host: sceneRef.current!, left: faceOf(double ? current + 1 : current), right: double ? faceOf(current) : null, double,
-      width: w * (double ? 2 : 1) + (board + stack) * 2, height: h + board * 2 + 5, pageWidth: w, pageHeight: h, board, stack,
+      host: sceneRef.current!, ground: groundRef.current!, left: faceOf(double ? current + 1 : current), right: double ? faceOf(current) : null, double,
+      width: w * (double ? 2 : 1) + (board + stack) * 2, height: h + board * 2, pageWidth: w, pageHeight: h, board, stack,
     });
     paint(closed);
     scene.current = { paint, closed, pace };
@@ -220,9 +258,16 @@ const FlipBook = ({ ref, page, lastPage, onPageChange, renderPage, isDark, onOpe
   const openCover = useCallback(() => {
     scene.current?.motion?.stop();
     scene.current = null;
-    sceneRef.current?.replaceChildren();
     setCover(null);
   }, []);
+  // Sahne, alttaki kitap görünür olduktan sonra kalkar; önce kaldırılırsa arada bir kare boş kalır
+  useLayoutEffect(() => {
+    if (cover || !sceneRef.current) return;
+    Object.assign(groundRef.current!.style, { left: '0', width: '100%' });
+    if (landed.current) melt(sceneRef.current);
+    else clearMelt(sceneRef.current);
+    landed.current = false;
+  }, [cover]);
   const swingCover = (to: 0 | 1) => {
     const s = scene.current!;
     s.motion?.stop();
@@ -233,7 +278,7 @@ const FlipBook = ({ ref, page, lastPage, onPageChange, renderPage, isDark, onOpe
         duration: (SHUT_SECONDS / s.pace) * Math.max(0.35, Math.abs(to - s.closed)),
         ease: [0.45, 0.05, 0.35, 1],
         onUpdate: v => { s.closed = v; s.paint(v); },
-        onComplete: () => (to ? setCover('closed') : openCover()),
+        onComplete: () => { if (to) setCover('closed'); else { landed.current = true; openCover(); } },
       });
     }));
   };
@@ -241,7 +286,7 @@ const FlipBook = ({ ref, page, lastPage, onPageChange, renderPage, isDark, onOpe
     shut: pace => {
       if (reduceMotion || !w || cover === 'closing') return;
       if (cover === 'closed') { setCoverTouched(n => n + 1); return; }
-      if (!cover) {
+      if (!scene.current) {
         controls.current?.stop();
         controls.current = null;
         drag.current = null;
@@ -404,10 +449,16 @@ const FlipBook = ({ ref, page, lastPage, onPageChange, renderPage, isDark, onOpe
     settle(t, complete);
   };
 
+  // Yakınlaştırınca katman bırakılır ki yazı yeni boyunda çizilsin
+  const sharp = sharpStyles();
   const face = (p: number, side: 'left' | 'right') => {
     return (
-      <div className={`mushaf-paper mushaf-page-${side} absolute inset-0 overflow-hidden`}>
-        {p >= 1 && p <= lastPage && renderPage(p, w, h)}
+      <div style={zoomed ? { ...sharp.outer, willChange: 'auto' } : sharp.outer}>
+        <div style={sharp.inner}>
+          <div className={`mushaf-paper mushaf-page-${side} absolute inset-0 overflow-hidden`}>
+            {p >= 1 && p <= lastPage && renderPage(p, w, h)}
+          </div>
+        </div>
       </div>
     );
   };
@@ -438,14 +489,15 @@ const FlipBook = ({ ref, page, lastPage, onPageChange, renderPage, isDark, onOpe
   return (
     <div ref={stageRef} className="w-full min-w-0">
       {w > 0 && (
-        <div className="relative mx-auto" style={{ width: bookWidth + (board + stack) * 2 }}>
+        <div ref={bookRef} className="relative mx-auto" style={{ width: bookWidth + (board + stack) * 2 }}>
+        <div ref={groundRef} aria-hidden="true" className="mushaf-ground" style={{ top: 0, left: 0, width: '100%', height: h + board * 2 }} />
         <div
           ref={coverRef}
           role="group"
           aria-roledescription="kitap"
           aria-label={`Mushaf, sayfa ${label}`}
           className={`mushaf-cover ${double ? 'mushaf-cover-double' : ''} ${turn ? 'mushaf-turning' : ''} ${cover ? 'invisible' : ''} relative select-none ${zoomed ? (panning ? 'cursor-grabbing' : 'cursor-grab') : ''}`}
-          style={{ width: bookWidth + (board + stack) * 2, height: h + board * 2 + 5, padding: `${board}px ${board + stack}px ${board + 5}px`, touchAction: zoomed ? 'none' : 'pan-y' }}
+          style={{ width: bookWidth + (board + stack) * 2, height: h + board * 2, padding: `${board}px ${board + stack}px`, touchAction: zoomed ? 'none' : 'pan-y' }}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerEnd}
@@ -476,6 +528,9 @@ const FlipBook = ({ ref, page, lastPage, onPageChange, renderPage, isDark, onOpe
                     </div>
                   );
                 })}
+                <div aria-hidden="true" className="absolute inset-0 z-10 pointer-events-none" style={{ perspective: 2400 }}>
+                  <div ref={meltRef} className="mushaf-leaf absolute top-0" style={{ left: w, width: 0, height: h }} />
+                </div>
                 {turn && (
                   <>
                     <div aria-hidden="true" className="absolute inset-0 overflow-hidden pointer-events-none">

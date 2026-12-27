@@ -26,6 +26,30 @@ const box = (style: Partial<CSSStyleDeclaration>, className = '') => {
   return el;
 };
 
+// Tarayıcı dönen katmanı bir kez resme çizip o resmi eğer; bir kat fazla çözünürlükte çizilen yazı eğilince bulanmaz.
+// Sayfa asıl boyunda dizilir (harfler hep aynı yere düşer), iki kat büyütülüp çizilir, dıştaki scale yerine sığdırır.
+// Duran sayfa da dönen kopyası da bu iki kutunun içindedir: farklı yoldan çizilselerdi harfler piksellere başka
+// oturur, sayfa yerine inince yazı kıl payı sıçrardı. Sık pikselli ekranda (telefon) büyütmeye gerek kalmaz.
+export const sharpStyles = (place = '') => {
+  const k = window.devicePixelRatio >= 2 ? 1 : 2;
+  const base = { position: 'absolute', top: '0', left: '0', transformOrigin: '0 0' } as const;
+  return {
+    outer: { ...base, width: `${100 * k}%`, height: `${100 * k}%`, transform: `${place} scale(${1 / k})`, willChange: 'transform' },
+    inner: { ...base, width: `${100 / k}%`, height: `${100 / k}%`, transform: `scale(${k})` },
+  };
+};
+
+// Kopya, üç boyutlu kabın doğrudan çocuğu olmalıdır: başka katmanlarla aynı düz kutuya girerse önce normal boya iner.
+// place: sol üst köşeye göre dönüşü
+export const sharpCopy = (page: Element, place = '') => {
+  const { outer, inner } = sharpStyles(place);
+  const el = box({ ...outer, backfaceVisibility: 'hidden' });
+  const big = box(inner);
+  big.appendChild(page.cloneNode(true));
+  el.appendChild(big);
+  return el;
+};
+
 export function createCurl({ host, front, back, width, height, hinge, maxAngle }: CurlOptions): Curl {
   const onLeft = hinge === 'left';
   const leaf = box({
@@ -37,19 +61,17 @@ export function createCurl({ host, front, back, width, height, hinge, maxAngle }
   const face = (page: Element | null, isBack: boolean) => {
     const hingeSide = onLeft !== isBack ? 'left' : 'right';
     const away = hingeSide === 'left' ? 'right' : 'left';
-    const el = box({ overflow: 'hidden', transform: isBack ? 'rotateY(180deg)' : '', backfaceVisibility: 'hidden' }, isBack ? 'mushaf-leaf-back' : 'mushaf-leaf-front');
-    el.style.setProperty('-webkit-backface-visibility', 'hidden');
-    const sheet = box({});
-    if (page) sheet.appendChild(page.cloneNode(true));
-    else sheet.className = 'mushaf-paper';
+    const turned = isBack ? 'rotateY(180deg)' : '';
+    const sheet = page ? sharpCopy(page, isBack ? `translateX(${width}px) rotateY(180deg)` : '') : box({ transform: turned, backfaceVisibility: 'hidden' }, 'mushaf-paper');
+    // Işık ve gölge katmanları kâğıdın kıl payı önünde durur
+    const layer = (z: number, background: string) => box({ opacity: '0', willChange: 'opacity', backfaceVisibility: 'hidden', transform: `${turned} translateZ(${z}px)`, background });
     // Cilde yakın gölge: kâğıt ciltten kalkarken kıvrımın içi kararır
-    const fold = box({ opacity: '0', willChange: 'opacity', background: `linear-gradient(to ${away}, rgba(0,0,0,0.38), rgba(0,0,0,0.12) 18%, transparent 45%)` });
+    const fold = layer(0.1, `linear-gradient(to ${away}, rgba(0,0,0,0.38), rgba(0,0,0,0.12) 18%, transparent 45%)`);
     // Kıvrımın sırtındaki parlaklık
-    const sheen = box({ opacity: '0', willChange: 'opacity', background: `linear-gradient(to ${away}, transparent 35%, rgba(255,255,255,0.28) 62%, rgba(255,255,255,0.08) 80%, transparent 96%)` });
+    const sheen = layer(0.2, `linear-gradient(to ${away}, transparent 35%, rgba(255,255,255,0.28) 62%, rgba(255,255,255,0.08) 80%, transparent 96%)`);
     // Yüz bizden döndükçe genel kararma
-    const dim = box({ opacity: '0', willChange: 'opacity', background: '#000' });
-    el.append(sheet, fold, sheen, dim);
-    leaf.append(el);
+    const dim = layer(0.3, '#000');
+    leaf.append(sheet, fold, sheen, dim);
     return { fold, sheen, dim };
   };
   const faces = [face(front, false), face(back, true)];

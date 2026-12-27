@@ -303,15 +303,50 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
     go(steps[target - 1].page, claimId);
   };
 
-  // Seçili madde listede görünür kalsın
+  // Seçili madde listenin en üstünde durur; madde değişince (elle ya da otomatik) yeniden üste çıkar, arada liste serbestçe kaydırılır
   const listRef = useRef<HTMLDivElement>(null);
+  const listShown = useRef(false);
+  // Her maddenin tepeye oturduğu kaydırma yerleri (4px: çerçeve kenarda kırpılmasın diye bırakılan iç pay)
+  const listStops = (list: HTMLDivElement) => {
+    const cards = Array.from(list.children) as HTMLElement[];
+    const tops = cards.map(card => card.offsetTop - list.offsetTop - 4);
+    // Listenin sonu da bir maddenin tepesine denk gelsin, seçili madde her zaman üste çıkabilsin diye alta yetecek kadar boşluk
+    const natural = list.scrollHeight - (parseFloat(list.style.paddingBottom) || 0) - list.clientHeight;
+    const selected = tops[cards.findIndex(card => 'selected' in card.dataset)] ?? 0;
+    const max = Math.max(selected, tops.find(top => top >= natural) ?? natural);
+    list.style.paddingBottom = `${Math.max(0, max - natural)}px`;
+    return { selected, tops: tops.filter(top => top <= max) };
+  };
+  const slideList = (list: HTMLDivElement, top: number, still = false) =>
+    list.scrollTo({ top, behavior: still || window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   useEffect(() => {
     const list = listRef.current;
-    const card = list?.querySelector<HTMLElement>('[data-selected]');
-    if (!list || !card) return;
-    const top = card.offsetTop - list.offsetTop;
-    if (top < list.scrollTop || top + card.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = top;
+    if (!list) return;
+    slideList(list, listStops(list).selected, !listShown.current);
+    listShown.current = true;
   }, [claimId, quran]);
+  // Fare tekerleğinin her tıkı listeyi bir madde kaydırır; dokunmatik yüzeyin küçük hareketleri birikince bir madde eder
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    let target = 0, last = -Infinity, sum = 0;
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || !e.deltaY) return;
+      e.preventDefault();
+      const delta = e.deltaMode ? Math.sign(e.deltaY) * 100 : e.deltaY;
+      const isFresh = e.timeStamp - last > 400; // önceki kaydırma bitti; liste çubukla başka yere çekilmiş olabilir
+      last = e.timeStamp;
+      sum = isFresh || sum * delta < 0 ? delta : sum + delta;
+      if (isFresh) target = list.scrollTop;
+      if (Math.abs(delta) < 50 && Math.abs(sum) < 100) return;
+      sum = 0;
+      const { tops } = listStops(list);
+      target = (delta > 0 ? tops.find(top => top > target + 2) : tops.reverse().find(top => top < target - 2)) ?? target;
+      slideList(list, target);
+    };
+    list.addEventListener('wheel', onWheel, { passive: false });
+    return () => list.removeEventListener('wheel', onWheel);
+  }, [quran]);
 
   // Önceki / sonraki işaretli sayfa; açık olan iki sayfa birlikte atlanır
   const jump = (step: 1 | -1) => {
@@ -465,7 +500,7 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
           </div>
         </div>
 
-        <div ref={listRef} data-lenis-prevent className="hidden lg:block space-y-3 overflow-y-auto overflow-x-hidden overscroll-contain flex-1 basis-0 min-h-0 -mr-6" role="group" aria-label="Sayımı gösterilecek madde">
+        <div ref={listRef} data-lenis-prevent className="hidden lg:block space-y-3 overflow-y-auto overflow-x-hidden overscroll-contain flex-1 basis-0 min-h-0 -mr-6 pt-1 -mt-1 pl-1 -ml-1" role="group" aria-label="Sayımı gösterilecek madde">
           {CLAIMS.map(c => (
             <div key={c.id} data-selected={c.id === claimId ? '' : undefined} className={`${card} w-80 overflow-hidden transition-colors duration-300 ${c.id === claimId ? 'mushaf-claim-selected' : ''}`}>
               <button

@@ -3,8 +3,11 @@
  * kurulur; her karede yalnızca dönüş, kayma ve saydamlık değişir. Mushaf sağdan açılır: ön kapak sağdan sola kapanır.
  * İki sayfada sağ yarı cilt çizgisinden döner, kapanan kitap ortaya kayar; tek sayfada kapak sağ kenardan iner.
  */
+import { sharpCopy } from './pageCurl';
+
 interface CoverOptions {
   host: HTMLElement; // açık kitapla aynı yerde ve boyda duran boş kap
+  ground: HTMLElement; // kitabın zemine düşen gölgesi
   left: Element | null;
   right: Element | null; // yalnızca iki sayfada
   double: boolean;
@@ -24,31 +27,30 @@ const box = (className: string, style: Partial<CSSStyleDeclaration>) => {
 };
 
 const shade = () => box('', { left: '0', width: '100%', background: '#000', opacity: '0', borderRadius: 'inherit' });
+// Sayfanın kopyası ve üstündeki karartma, bez kapağın kıl payı önünde ayrı durur (bkz. sharpCopy)
+const nearShade = (borderRadius: string) => { const el = shade(); Object.assign(el.style, { borderRadius, transform: 'translateZ(0.2px)', backfaceVisibility: 'hidden', willChange: 'opacity' }); return el; };
 
 // Kapanma oranını (0 açık, 1 kapalı) sahneye uygulayan işlevi döndürür
-export function createCover({ host, left, right, double, width, height, pageWidth, pageHeight, board, stack }: CoverOptions) {
+export function createCover({ host, ground, left, right, double, width, height, pageWidth, pageHeight, board, stack }: CoverOptions) {
   const half = double ? width / 2 : width;
   const scene = box('', { left: '0', width: '100%', transformStyle: 'preserve-3d' });
 
-  // Kitabın bir yanı: bez kapak, kâğıt destesi ve sayfanın kopyası. Cilt tarafında köşe yuvarlanmaz
+  // Kitabın bir yanı: açık kitabın kapağı ve kâğıt destesi (o yarısı görünecek biçimde kırpılır, böylece ciltte
+  // yeni bir kenar belirmez) ve sayfanın kopyası
   const side = (page: Element | null, isRight: boolean) => {
-    const el = box('mushaf-cover', { left: '0', width: '100%' });
-    if (double) {
-      el.style.borderRadius = isRight ? '0 7px 7px 0' : '7px 0 0 7px';
-      el.style.backgroundSize = '160px 160px, 200% 100%';
-      el.style.backgroundPosition = isRight ? `${-half}px 0, 100% 0` : '0 0, 0 0';
-    }
+    const el = box('', { left: '0', width: '100%', overflow: 'hidden', backfaceVisibility: 'hidden' });
+    const cover = box('mushaf-cover', { left: isRight ? `${-half}px` : '0', width: `${width}px` });
     const edge = board + stack - Math.round(stack * 0.5);
-    el.append(box('mushaf-stack', { top: `${board}px`, height: 'auto', bottom: `${board}px`, left: isRight ? '0' : `${edge}px`, right: double && !isRight ? '0' : `${edge}px` }));
-    const paper = box('', { top: `${board}px`, left: isRight ? '0' : `${board + stack}px`, width: `${pageWidth}px`, height: `${pageHeight}px` });
-    if (page) paper.append(page.cloneNode(true));
-    el.append(paper);
-    return el;
+    cover.append(box('mushaf-stack', { top: `${board}px`, height: 'auto', bottom: `${board}px`, left: `${edge}px`, right: `${edge}px` }));
+    el.append(cover);
+    const paper = box('', { transform: 'translateZ(0.1px)', transformStyle: 'preserve-3d', top: `${board}px`, left: isRight ? '0' : `${board + stack}px`, width: `${pageWidth}px`, height: `${pageHeight}px` });
+    if (page) paper.append(sharpCopy(page));
+    return [el, paper];
   };
 
-  const rest = box('', { left: '0', width: `${half}px`, transform: 'translateZ(-1px)' });
-  rest.append(side(left, false));
-  const restShade = shade();
+  const rest = box('', { left: '0', width: `${half}px`, transformStyle: 'preserve-3d' });
+  rest.append(...side(left, false));
+  const restShade = nearShade(double ? '7px 0 0 7px' : '7px');
   rest.append(restShade);
 
   const swing = box('', { left: double ? `${half}px` : '0', width: `${half}px`, transformOrigin: double ? 'left center' : 'right center', transformStyle: 'preserve-3d', willChange: 'transform' });
@@ -56,10 +58,10 @@ export function createCover({ host, left, right, double, width, height, pageWidt
   front.innerHTML = '<div class="mushaf-front-frame"><span lang="ar" dir="rtl">القرآن</span><i></i><b>KURAN</b></div>';
   const frontShade = shade();
   front.append(frontShade);
-  const insideShade = shade();
+  const insideShade = nearShade('0 7px 7px 0');
   if (double) {
-    const inside = box('', { left: '0', width: '100%', backfaceVisibility: 'hidden' });
-    inside.append(side(right, true), insideShade);
+    const inside = box('', { left: '0', width: '100%', transformStyle: 'preserve-3d' });
+    inside.append(...side(right, true), insideShade);
     swing.append(inside);
   }
   swing.append(front);
@@ -69,7 +71,14 @@ export function createCover({ host, left, right, double, width, height, pageWidt
   host.replaceChildren(scene);
 
   return (closed: number) => {
+    // Gölge, kitabın zeminde kapladığı yer kadardır: kapak dikleştikçe daralır, kapanan kitapla ortaya kayar
+    if (double) {
+      ground.style.left = `${(half / 2) * closed}px`;
+      ground.style.width = `${half * (1 + Math.max(0, Math.cos(Math.PI * closed)))}px`;
+    }
     scene.style.transform = double ? `translateX(${(half / 2) * closed}px)` : '';
+    // Dönen yarının altında kalsın diye geride durur; kitap açılırken öne gelir ki yazı duran sayfayla birebir otursun
+    rest.style.transform = `translateZ(${-Math.min(1, closed * 20)}px)`;
     swing.style.transform = `rotateY(${double ? -180 * closed : 90 * (1 - closed)}deg)`;
     restShade.style.opacity = String(0.45 * closed);
     insideShade.style.opacity = String(Math.min(0.5, closed));

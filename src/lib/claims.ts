@@ -273,11 +273,11 @@ class Draft {
     this.next++;
   }
 
-  // Sayıma katmadan vurgular
+  // Sayıma katmadan vurgular; renk döngüsü sayılan birimlerindir, burada ifade bütün olarak mavidir (12, 13, 22)
   highlight(v: Verse, from: number, size: number) {
     const m = this.at(v);
     m.words ??= new Map();
-    for (let i = 0; i < size; i++) m.words.set(from + i, { tone: toneOf(i + 1) });
+    for (let i = 0; i < size; i++) m.words.set(from + i, { tone: 0 });
     this.spot(v, from, size);
   }
 
