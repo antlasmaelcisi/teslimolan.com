@@ -88,12 +88,14 @@ const BODY_FLIP = 0.08;                   // the body goes from its colour strai
 
 const DURATION = 750;
 
-// onRest: the logo is back in its own colour after a hover
-export default function AnimatedLogo({ isDark, active, onRest, className }: { isDark: boolean; active: boolean; onRest?: () => void; className?: string }) {
+// onFull: the hover animation has run to its end; onRest: the logo is back in its own colour after a hover
+export default function AnimatedLogo({ isDark, active, onFull, onRest, className }: { isDark: boolean; active: boolean; onFull?: () => void; onRest?: () => void; className?: string }) {
   const svgRef = useRef<SVGSVGElement>(null);
   const state = useRef({ t: 0, target: 0, last: 0, raf: 0 });
   const rested = useRef(onRest);
   rested.current = onRest;
+  const filled = useRef(onFull);
+  filled.current = onFull;
 
   const body = isDark ? '#ffffff' : '#1F7144';      // the logo's own colour in each theme
   const paper = isDark ? '#1c1c1e' : '#ffffff';     // page colour behind the white parts
@@ -127,12 +129,12 @@ export default function AnimatedLogo({ isDark, active, onRest, className }: { is
   useEffect(() => {
     const st = state.current;
     st.target = active ? 1 : 0;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { st.t = st.target; draw.current(st.t); if (!active) rested.current?.(); return; }
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { st.t = st.target; draw.current(st.t); (active ? filled : rested).current?.(); return; }
     const tick = (now: number) => {
       const dt = st.last ? Math.min(now - st.last, 40) : 16; st.last = now;
       st.t = st.target > st.t ? Math.min(st.target, st.t + dt / DURATION) : Math.max(st.target, st.t - dt / DURATION);
       draw.current(st.t);
-      if (st.t !== st.target) st.raf = requestAnimationFrame(tick); else { st.raf = 0; st.last = 0; if (!st.t) rested.current?.(); }
+      if (st.t !== st.target) st.raf = requestAnimationFrame(tick); else { st.raf = 0; st.last = 0; (st.t ? filled : rested).current?.(); }
     };
     if (!st.raf) st.raf = requestAnimationFrame(tick);
   }, [active]);

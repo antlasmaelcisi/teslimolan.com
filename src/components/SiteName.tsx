@@ -7,7 +7,8 @@ const RUN = 450; // ms for one letter to go through the wave
 
 // The site name beside the logo. It darkens with the logo; once the logo is green again (lit goes false),
 // the letters turn one by one, each running the logo's blue → red → yellow → green wave on its way back.
-export default function SiteName({ isDark, lit, className = '' }: { isDark: boolean; lit: boolean; className?: string }) {
+// With wave off (the hover ended before the logo's animation did) all letters turn green at once, together with the logo.
+export default function SiteName({ isDark, lit, wave, className = '' }: { isDark: boolean; lit: boolean; wave: boolean; className?: string }) {
   const ref = useRef<HTMLSpanElement>(null);
   const wasLit = useRef(lit);
   const rest = isDark ? '#ffffff' : '#1F7144';
@@ -16,7 +17,7 @@ export default function SiteName({ isDark, lit, className = '' }: { isDark: bool
   useEffect(() => {
     const back = wasLit.current && !lit;
     wasLit.current = lit;
-    if (!back || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (!back || !wave || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const runs = [...ref.current!.querySelectorAll('span')].map((letter, i) =>
       letter.animate({ color: [hover, ...WAVE, rest] }, { duration: RUN, delay: i * STAGGER, fill: 'backwards' }));
     return () => runs.forEach(run => run.cancel());

@@ -812,6 +812,7 @@ export default function App() {
   const [isHeaderVisible, setIsHeaderVisible] = useState(true);
   const [isLogoHovered, setIsLogoHovered] = useState(false);
   const [isNameLit, setIsNameLit] = useState(false); // stays on until the logo has turned back
+  const [isLogoDone, setIsLogoDone] = useState(false); // the logo's hover animation has finished
   const readingBlocksRef = useRef<HTMLDivElement>(null);
   const [isHeaderFullyVisible, setIsHeaderFullyVisible] = useState(true);
   const isHeaderFullyVisibleRef = useRef(true);
@@ -2808,15 +2809,15 @@ export default function App() {
             >
               <div
                 className="flex items-center gap-3 cursor-pointer group leading-none h-10 pointer-events-auto"
-                onMouseEnter={() => { setIsLogoHovered(true); setIsNameLit(true); }}
+                onMouseEnter={() => { setIsLogoHovered(true); setIsNameLit(true); setIsLogoDone(false); }}
                 onMouseLeave={() => setIsLogoHovered(false)}
                 onClick={() => {
                   navigate('/');
                 }}
               >
-                <AnimatedLogo className="h-10 w-auto drop-shadow-sm" isDark={isDarkModeActive} active={isLogoHovered} onRest={() => setIsNameLit(false)} />
+                <AnimatedLogo className="h-10 w-auto drop-shadow-sm" isDark={isDarkModeActive} active={isLogoHovered} onFull={() => setIsLogoDone(true)} onRest={() => setIsNameLit(false)} />
                 {!viewingBlog && (
-                  <SiteName isDark={isDarkModeActive} lit={isNameLit} className="text-xl font-bold tracking-tight hidden sm:block leading-none" />
+                  <SiteName isDark={isDarkModeActive} lit={isNameLit} wave={isLogoDone} className="text-xl font-bold tracking-tight hidden sm:block leading-none" />
                 )}
               </div>
 
