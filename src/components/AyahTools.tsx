@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 
 /*
- * Kitaptaki ayetlerin fosforu ve kopyalanması. İmlecin altındaki ayet mavi, tıklanan ayet sarı fosforla çizilir.
- * Metin ancak ayet tıklandıktan sonra seçilebilir: sarı ayetin üstünde sürüklemek harf, kelime ya da ayetin tamamını seçer.
+ * Kitaptaki ayetlerin fosforu ve kopyalanması. İmlecin altındaki ayet saydam, tıklanan ayet daha dolgun bir camla çizilir.
+ * Metin ancak ayet tıklandıktan sonra seçilebilir: o ayetin üstünde sürüklemek harf, kelime ya da ayetin tamamını seçer.
  * Başka her yerde sürüklemek sayfayı çevirir (FlipBook).
  * Ctrl+C seçilen metni, seçim yoksa tıklanan ayetin tamamını kopyalar.
  * Kitabın (.mushaf-cover) içinde durur ve olayları ondan dinler; sayfalar bu yüzden yeniden çizilmez.
@@ -35,6 +35,50 @@ const textOf = (parts: Iterable<HTMLElement>, range?: Range) => {
   }
   return Array.from(verses.values(), v => v.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
 };
+
+// Alt satırın altıgenleri üstteki satıra taşar: tıklanan ayetin alanına giren kısımları kesilir.
+// Uzaklıklar altıgenin ortasından ölçülür ve o anki büyüklüğüne (--hex-size) bölünür; altıgen büyüyüp küçülürken kesik yerinde kalır.
+// Önce hepsi ölçülür, sonra yalnızca değişen kesikler yazılır.
+const trimHexes = (book: HTMLElement, marked: string | null) => {
+  const cuts = new Map<SVGElement, string>();
+  const papers = new Map<HTMLElement, DOMRect[]>(); // ayetin sayfaları ve oradaki satırları
+  if (marked) book.querySelectorAll<HTMLElement>(`[data-ayet="${marked}"]`).forEach(part => {
+    if (part.closest('.mushaf-leaf')) return; // dönen yaprak sayfanın kopyasıdır, kesiği de onunla gelir
+    const paper = part.closest<HTMLElement>('.mushaf-paper')!;
+    papers.set(paper, [...(papers.get(paper) ?? []), part.getBoundingClientRect()]);
+  });
+  papers.forEach((bands, paper) => {
+    const zoom = paper.getBoundingClientRect().width / paper.offsetWidth;
+    paper.querySelectorAll<SVGElement>('.mushaf-hex').forEach(hex => {
+      const box = hex.getBoundingClientRect();
+      const middle = (box.top + box.bottom) / 2;
+      // Ortası alanın üst yarısında ya da üstünde olan altıgen, ayetin kendi satırınındır
+      const band = bands.find(b => box.top < b.bottom && middle > (b.top + b.bottom) / 2 && box.right > b.left && box.left < b.right);
+      if (!band) return;
+      const center = (box.left + box.right) / 2;
+      const at = (distance: number) => `calc(50% + ${(distance / zoom).toFixed(2)}px / var(--hex-size))`;
+      const from = band.left <= box.left ? '-100%' : at(band.left - center);
+      const to = band.right >= box.right ? '200%' : at(band.right - center);
+      const cut = at(band.bottom - middle);
+      cuts.set(hex, `polygon(-100% -100%, ${from} -100%, ${from} ${cut}, ${to} ${cut}, ${to} -100%, 200% -100%, 200% 200%, -100% 200%)`);
+    });
+  });
+  book.querySelectorAll<SVGElement>('.mushaf-hex[data-cut]').forEach(hex => {
+    if (cuts.has(hex) || hex.closest('.mushaf-leaf')) return;
+    hex.style.removeProperty('clip-path');
+    delete hex.dataset.cut;
+  });
+  cuts.forEach((path, hex) => {
+    if (hex.dataset.cut === path) return;
+    hex.dataset.cut = path;
+    hex.style.setProperty('clip-path', path);
+  });
+};
+
+// Eklenenler arasında altıgen ya da ayet var mı; dönen yaprağın kopyaları sayılmaz
+const bringsHexes = (changes: MutationRecord[]) => changes.some(({ target, addedNodes }) =>
+  !(target as Element).closest('.mushaf-leaf') && Array.from(addedNodes).some(n =>
+    n instanceof Element && !n.matches('.mushaf-leaf') && (n.matches('.mushaf-hex, [data-ayet]') || !!n.querySelector('.mushaf-hex, [data-ayet]'))));
 
 interface AyahToolsProps {
   openPages: number[];
@@ -72,11 +116,13 @@ const AyahTools = ({ openPages, textOfAyah }: AyahToolsProps) => {
       if (rangeInBook()) window.getSelection()!.removeAllRanges();
       setMarked(null);
     };
+    const onSelect = () => { book.toggleAttribute('data-secim', !!rangeInBook()); };
     book.addEventListener('pointerover', onOver);
     book.addEventListener('pointerleave', onLeave);
     book.addEventListener('pointerdown', onDown);
     book.addEventListener('click', onClick);
     document.addEventListener('keydown', onKey);
+    document.addEventListener('selectionchange', onSelect);
     return () => {
       hover();
       book.removeEventListener('pointerover', onOver);
@@ -84,6 +130,7 @@ const AyahTools = ({ openPages, textOfAyah }: AyahToolsProps) => {
       book.removeEventListener('pointerdown', onDown);
       book.removeEventListener('click', onClick);
       document.removeEventListener('keydown', onKey);
+      document.removeEventListener('selectionchange', onSelect);
     };
   }, []);
 
@@ -92,6 +139,14 @@ const AyahTools = ({ openPages, textOfAyah }: AyahToolsProps) => {
     const book = root.current!.closest<HTMLElement>('.mushaf-cover')!;
     if (marked) book.dataset.marked = marked;
     else delete book.dataset.marked;
+    trimHexes(book, marked);
+    if (!marked) return;
+    // Sayım yeni altıgen ekleyince, sayfa değişince ya da kitabın boyutu değişince yeniden kesilir
+    const changes = new MutationObserver(records => { if (bringsHexes(records)) trimHexes(book, marked); });
+    const size = new ResizeObserver(() => trimHexes(book, marked));
+    changes.observe(book, { childList: true, subtree: true });
+    size.observe(book);
+    return () => { changes.disconnect(); size.disconnect(); };
   }, [marked]);
 
   // Sayfa değişince seçim kalkar
@@ -115,7 +170,7 @@ const AyahTools = ({ openPages, textOfAyah }: AyahToolsProps) => {
 
   return (
     <div ref={root}>
-      {marked && <style>{`[data-ayet="${marked}"] { --fosfor: var(--fosfor-secili); user-select: text; -webkit-user-select: text; cursor: text; }`}</style>}
+      {marked && <style>{`[data-ayet="${marked}"] { --fosfor: var(--cam); --fosfor-kenar: var(--cam-kenar); user-select: text; -webkit-user-select: text; cursor: text; }`}</style>}
     </div>
   );
 };

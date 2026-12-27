@@ -65,8 +65,8 @@ const fontOf = (width: number) => (width * (1 - sideOf(width) * 2)) / LINE_EM;
 const lineHeightOf = (width: number, height: number) => (height - width * (TOP + BOTTOM) - FOOTER) / LINES;
 
 // Yazı boyutu ve satır yüksekliği her sayfada, sayım sırasında da aynıdır. Sayılmış birimlerin numaraları
-// her sayfada üzerlerinde durur. Kitaptaki bir numaraya tıklamak hepsini kapatır, oynatıcıdaki altıgen düğmesi
-// kapatır ve açar; kapalıyken üzerine gelinen numara yine görünür. Bütün sayfalar ve maddeler aynı durumu paylaşır.
+// her sayfada üzerlerinde durur. Hepsini yalnızca oynatıcıdaki altıgen düğmesi kapatır ve açar;
+// kapalıyken üzerine gelinen numara yine görünür. Bütün sayfalar ve maddeler aynı durumu paylaşır.
 const numbers = { shown: true, listeners: new Set<() => void>() };
 const subscribeNumbers = (fn: () => void) => { numbers.listeners.add(fn); return () => { numbers.listeners.delete(fn); }; };
 export const toggleNumbers = () => { numbers.shown = !numbers.shown; numbers.listeners.forEach(fn => fn()); };
@@ -154,17 +154,11 @@ const FitPage = ({ width, height, number, places, fitKey, upTo, children }: { wi
     setHover(el ? labelOf(el) : null);
     if (el && Number(el.dataset.mark) === upTo) setSeen(upTo);
   };
-  // Harfe tıklamak ayeti işaretler (AyahTools); numaraları açıp kapatan, altıgenin kendisidir
-  const onClick = (e: React.MouseEvent) => {
-    if (!(e.target as Element).closest('[data-hex]')) return;
-    const n = Number(markAt(e.target)?.dataset.mark);
-    if (labels.some(l => l.n === n)) toggleNumbers();
-  };
 
   return (
     <div data-hexes={allShut ? 'shut' : 'shown'} className="absolute inset-0 flex flex-col" style={{ padding: `${width * TOP}px ${width * sideOf(width)}px ${width * BOTTOM}px`, '--hex': `${hex}px`, '--line': `${lineHeightOf(width, height)}px` } as React.CSSProperties}>
       <div aria-hidden="true" className="mushaf-rule" style={{ top: width * (TOP - RULE), bottom: width * BOTTOM + FOOTER - 6, left: width * (sideOf(width) - RULE), right: width * (sideOf(width) - RULE) }} />
-      <div dir="rtl" lang="ar" className={`mushaf-text flex-1 min-h-0 flex flex-col ${number === 1 ? 'justify-center' : ''}`} onPointerOver={onPointerOver} onPointerDown={onPointerOver} onPointerLeave={() => setHover(null)} onClick={onClick}>
+      <div dir="rtl" lang="ar" className={`mushaf-text flex-1 min-h-0 flex flex-col ${number === 1 ? 'justify-center' : ''}`} onPointerOver={onPointerOver} onPointerDown={onPointerOver} onPointerLeave={() => setHover(null)}>
         <div ref={innerRef} className="relative">
           {children}
           {labels.map(l => (
@@ -257,7 +251,7 @@ const MushafPage = ({ quran, page, claimId, width, height, verses: marks, suras,
     return { lines, sections };
   }, [quran, page]);
 
-  const renderPart = (p: Part) => {
+  const renderPart = (p: Part, i: number, all: Part[]) => {
     const v = p.verse;
     const m = marks.get(verseKey(v));
     const ends = p.to === v.text.split(' ').length;
@@ -267,7 +261,8 @@ const MushafPage = ({ quran, page, claimId, width, height, verses: marks, suras,
         <span data-ayet={verseKey(v)} className="mushaf-verse">
           <VerseText part={p} marks={m} upTo={upTo} dim={dim} />
           {ends && v.ayah > 0 && <>{' '}<AyahNumber n={v.ayah} id={verseKey(v)} mark={m?.verse} lit={!!m?.verse && isLit(m.verse, upTo)} running={running} /></>}
-        </span>{' '}
+        </span>
+        {i < all.length - 1 ? ' ' : <span aria-hidden="true" className="mushaf-line-end">{'\u200b'}</span>}
       </React.Fragment>
     );
   };

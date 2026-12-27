@@ -579,10 +579,19 @@ table td em {
 .mushaf-leaf .mushaf-hex { animation: none; transition: none; }
 .mushaf-leaf .mushaf-hex-flash { --hex-shown: 0; }
 .mushaf-text { font-family: "Noto Sans Arabic", "Geeza Pro", "Segoe UI", sans-serif; line-height: 2.05; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; }
-/* Ayetin fosforu: imlecin altındaki mavi, tıklanan sarı. Yatayda pay bırakılmaz ki kelimeler yerinden oynamasın */
-.mushaf-cover, .mushaf-leaf { --fosfor-secili: rgba(255, 230, 0, 0.42); }
-.mushaf-verse { cursor: pointer; border-radius: 0.45em; background-color: var(--fosfor, transparent); }
-.mushaf-verse[data-fosfor] { background-color: var(--fosfor, rgba(90, 200, 250, 0.34)); }
+/* İmlecin altındaki ayet renksiz, çok saydam bir camla; tıklanan ayet daha dolgun, beyaz bir camla çizilir (apple-glass). Cam burada bulanıklaştırmasızdır: kâğıt düz renktir,
+   backdrop-filter ise yazıyı ayrı katmana alıp kalınlığını oynatır. Yatayda pay bırakılmaz ki kelimeler yerinden oynamasın */
+.mushaf-cover, .mushaf-leaf {
+  --cam: rgba(255, 255, 255, 0.5);
+  --cam-kenar: inset 0 0 0 1px rgba(255, 255, 255, 0.65), 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 1px 5px rgba(0, 0, 0, 0.16);
+}
+.mushaf-verse { cursor: pointer; border-radius: 0.45em; background-color: var(--fosfor, transparent); box-shadow: var(--fosfor-kenar, none); }
+.mushaf-verse[data-fosfor] {
+  background-color: var(--fosfor, rgba(255, 255, 255, 0.2));
+  box-shadow: var(--fosfor-kenar, inset 0 0 0 1px rgba(255, 255, 255, 0.5), 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.08));
+}
+/* Seçimin köşeleri yuvarlanamaz; fosforunki de düzleşir ki seçim köşeden taşmasın */
+.mushaf-cover[data-secim] .mushaf-verse { border-radius: 0; }
 .mushaf-verse ::selection, .mushaf-verse::selection { background: rgba(0, 122, 255, 0.35); }
 .mushaf-ayah { user-select: none; -webkit-user-select: none; }
 .mushaf-ayah { position: relative; display: inline-block; width: 1.45em; height: 1.45em; margin: 0 0.04em; vertical-align: -0.41em; line-height: 0; --ring: #1F7144; }
@@ -636,7 +645,11 @@ body.dark .mushaf-term { --flight: rgba(28, 28, 30, 0.95); }
 .mushaf-running { position: absolute; z-index: 1; left: 50%; bottom: 100%; translate: -50% 0; padding: 0.25em 0.5em; border-radius: 6px; background: rgba(0, 0, 0, 0.8); font: 700 12px/1 var(--font-sans); font-variant-numeric: tabular-nums; color: #ffffff; opacity: 0; pointer-events: none; }
 .mushaf-ayah:hover .mushaf-running { opacity: 1; }
 /* Standart satır: her sayfada aynı yükseklik; iki kenara yaslanır, surenin son satırı ise sağdan başlayıp kendi genişliğinde kalır */
-.mushaf-line { height: var(--line); line-height: var(--line); white-space: nowrap; }
+/* Satır kutusu yazının kendi yüksekliğindedir ve ortada durur: seçimin mavisi satır kutusunu, fosfor yazıyı boyar; böylece ikisi aynı yükseklikte olur */
+.mushaf-line { height: var(--line); line-height: normal; align-content: center; white-space: nowrap; }
+/* Alt satıra geçen seçimde tarayıcı satır sonunu da boyar; o boya bu görünmez harfe düşer, fosforun dışına taşmaz */
+.mushaf-line-end { user-select: text; -webkit-user-select: text; }
+.mushaf-line-end::selection { background: transparent; }
 .mushaf-line-full { text-align: justify; text-align-last: justify; }
 .mushaf-head { line-height: calc(var(--line) * 0.8); }
 .mushaf-hex { overflow: visible; pointer-events: none; }
@@ -655,7 +668,7 @@ body.dark .mushaf-term { --flight: rgba(28, 28, 30, 0.95); }
 .mushaf-hex { opacity: var(--hex-shown); scale: var(--hex-size); }
 .mushaf-hex-live { animation: mushaf-hex-in 120ms ease-out; transition: --hex-shown 250ms, --hex-size 150ms; }
 .mushaf-hex-now { --hex-size: 1.2; z-index: 1; }
-.mushaf-hex-mark { pointer-events: auto; cursor: pointer; }
+.mushaf-hex-mark { pointer-events: auto; }
 /* Görünmeyen numara imleci yakalamaz, altındaki harfe bırakır */
 .mushaf-hex-shut { --hex-shown: 0; }
 .mushaf-hex-shut, .mushaf-hex-flash { pointer-events: none; }
@@ -669,6 +682,8 @@ body.dark .mushaf-term { --flight: rgba(28, 28, 30, 0.95); }
 @media (prefers-reduced-motion: reduce) { .mushaf-hex-live { animation: none; transition: none; } }
 /* Üzerine gelinen numara komşularının üstüne çıkar, yanıp sönse de görünür kalır.
    Belirme hareketi burada kapatılmaz: kapatılırsa imleç çekilince baştan oynar ve numara titrer */
+/* Harfinin üzerine gelinen numara bütün görünür, ayetin alanında da kesilmez */
+.mushaf-hex-raised { clip-path: none !important; }
 .mushaf-hex-raised, [data-hexes] .mushaf-hex-raised { z-index: 2; --hex-shown: 1; transition: none; }
 .mushaf-frame { border-color: var(--tone); box-shadow: 0 0 14px color-mix(in srgb, var(--tone) 45%, transparent); }
 .mushaf-claim-selected, body.dark .mushaf-claim-selected { border-color: #007aff; }
