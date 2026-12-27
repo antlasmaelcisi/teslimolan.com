@@ -596,7 +596,7 @@ table td em {
 /* Tarayıcının seçim boyası yuvarlanamaz ve satır sonuna taşar; mavi onun yerine ayetin zeminine çizilir (AyahTools, --secim) */
 .mushaf-verse ::selection, .mushaf-verse::selection { background: transparent; }
 .mushaf-ayah { user-select: none; -webkit-user-select: none; }
-.mushaf-ayah { position: relative; display: inline-block; width: 1.45em; height: 1.45em; margin: 0 0.04em; vertical-align: -0.41em; line-height: 0; --ring: #1F7144; }
+.mushaf-ayah { position: relative; display: inline-block; width: var(--ayah, 1.45em); height: var(--ayah, 1.45em); margin: 0 0.04em; vertical-align: -0.41em; line-height: 0; --ring: #1F7144; }
 .mushaf-ayah svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .mushaf-ayah circle { fill: #fbf6e4; stroke: var(--ring); stroke-width: 1.8; }
 .mushaf-ayah path { fill: var(--ring); }

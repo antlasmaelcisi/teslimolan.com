@@ -22,8 +22,10 @@ const AyahNumber: React.FC<{ n: number; id: string; mark?: Mark; lit: boolean; r
 
 // Altıgen sıra numarası ya da değer (value): tepesi hep düzdür, büyük sayılarda yana doğru uzar
 const hexUnits = (n: number) => 28 + Math.max(0, String(n).length - 2) * 8;
+const hexBox = (n: number, size: number) => [(size * hexUnits(n)) / 26, size * 1.08];
 export const Hex: React.FC<{ n: number; value?: number; size: number; tone?: number; className?: string; style?: React.CSSProperties }> = ({ n, value = n, size, tone = 0, className = '', style }) => {
   const w = hexUnits(value);
+  const [width, height] = hexBox(value, size);
   const points = `7.5,2 ${w - 7.5},2 ${w - 1},14 ${w - 7.5},26 7.5,26 1,14`;
   return (
     <svg
@@ -31,10 +33,10 @@ export const Hex: React.FC<{ n: number; value?: number; size: number; tone?: num
       aria-hidden="true"
       data-hex={n}
       className={`mushaf-hex mushaf-tone-${tone} ${className}`}
-      style={{ width: (size * w) / 26, height: size * 1.08, ...style }}
+      style={{ width, height, ...style }}
     >
       {/* Işıltı: dışa doğru seyrelen üç soluk halka */}
-      {[12, 8, 5].map(width => <polygon key={width} points={points} className="mushaf-hex-glow" strokeWidth={width} />)}
+      {[12, 8, 5].map(glow => <polygon key={glow} points={points} className="mushaf-hex-glow" strokeWidth={glow} />)}
       <polygon points={points} className="mushaf-hex-body" />
       <text x={w / 2} y="14.5" textAnchor="middle" dominantBaseline="central" fontSize={13}>{value}</text>
     </svg>
@@ -48,11 +50,11 @@ const hexSize = (pageWidth: number) => Math.min(22, Math.max(15, pageWidth * 0.0
 const isLit = (m: Mark, upTo: number, dim = false) => { const at = m.n ?? m.unit; return at === undefined ? !dim : at <= upTo; };
 
 interface Place { sura: number; rest: string }
-interface Label { n: number; value: number; tone: number; x: number; y: number }
+interface Label { n: number; value: number; tone: number; left: number; top: number; width: number; height: number }
 
 // Sayılan birimin üstündeki numara. Sayım ilerlerken yalnızca durumu değişenler yeniden çizilir (bir maddede 285'e varır)
-const PlacedHex = React.memo(({ label: { n, value, tone, x, y }, size, state }: { label: Label; size: number; state: string }) => (
-  <Hex n={n} value={value} size={size} tone={tone} className={`mushaf-hex-live mushaf-hex-mark absolute -translate-x-1/2 -translate-y-1/2 ${state}`} style={{ left: x, top: y }} />
+const PlacedHex = React.memo(({ label: { n, value, tone, ...place }, size, state }: { label: Label; size: number; state: string }) => (
+  <Hex n={n} value={value} size={size} tone={tone} className={`mushaf-hex-live mushaf-hex-mark absolute ${state}`} style={place} />
 ));
 
 // Sayfanın yan boşluğu (genişliğin katı); telefonda yazı büyüsün diye daralır
@@ -64,6 +66,11 @@ const FOOTER = 26; // px: sure adları ve sayfa numarası
 const fontOf = (width: number) => (width * (1 - sideOf(width) * 2)) / LINE_EM;
 const lineHeightOf = (width: number, height: number) => (height - width * (TOP + BOTTOM) - FOOTER) / LINES;
 
+// Tarayıcı her şekli çizerken ekran pikseline oturtur. Ayet numarası ile üstündeki altıgenin boyları ve araları tam ekran pikseli
+// olursa ikisi hep aynı yöne yuvarlanır ve altıgen her ayette aynı yerde durur
+const toPixel = (v: number) => Math.round(v * window.devicePixelRatio) / window.devicePixelRatio;
+const AYAH_SIZE = 1.45; // ayet numarasının yazıya oranı
+
 // Yazı boyutu ve satır yüksekliği her sayfada, sayım sırasında da aynıdır. Sayılmış birimlerin numaraları
 // her sayfada üzerlerinde durur. Hepsini yalnızca oynatıcıdaki altıgen düğmesi kapatır ve açar;
 // kapalıyken üzerine gelinen numara yine görünür. Bütün sayfalar ve maddeler aynı durumu paylaşır.
@@ -73,7 +80,7 @@ export const toggleNumbers = () => { numbers.shown = !numbers.shown; numbers.lis
 export const useNumbersShown = () => useSyncExternalStore(subscribeNumbers, () => numbers.shown);
 
 // Numaralar ayrı bir katmandadır; böylece Arapça harflerin birbirine bağlanması bozulmaz.
-// Konumlar offset* ile okunur, çünkü dönen sayfadaki 3B dönüşüm getBoundingClientRect'i bozar.
+// Konumlar boxOf ile piksel küsuratına kadar okunur.
 const FitPage = ({ width, height, number, places, fitKey, upTo, children }: { width: number; height: number; number: number; places: Place[]; fitKey: string; upTo: number; children: React.ReactNode }) => {
   const innerRef = useRef<HTMLDivElement>(null);
   const [labels, setLabels] = useState<Label[]>([]); // bu sayfada o ana kadar sayılanların numaraları
@@ -94,20 +101,39 @@ const FitPage = ({ width, height, number, places, fitKey, upTo, children }: { wi
     return all.slice(at, at + size).filter(part => part.dataset.unit === el.dataset.unit);
   };
 
+  // Kutunun sayfadaki yeri. offset* tam piksele yuvarlar ve numaralar birbirinden yarım piksel kayar; bu yüzden ekrandaki yeri
+  // yakınlaştırmaya bölünerek okunur. Dönen sayfada ekrandaki yer bozuktur, orada yuvarlak değer kullanılır
+  const boxOf = (el: HTMLElement) => {
+    const inner = innerRef.current!;
+    const page = inner.getBoundingClientRect();
+    const zoom = page.width / parseFloat(getComputedStyle(inner).width); // offsetWidth yuvarlaktır, oranı bozar
+    const rect = el.getBoundingClientRect();
+    const box = { left: (rect.left - page.left) / zoom, top: (rect.top - page.top) / zoom, width: rect.width / zoom, height: rect.height / zoom };
+    const exact = Math.abs(box.left - el.offsetLeft) <= 1 && Math.abs(box.top - el.offsetTop) <= 1 && Math.abs(box.width - el.offsetWidth) <= 1;
+    return exact ? box : { left: el.offsetLeft, top: el.offsetTop, width: el.offsetWidth, height: el.offsetHeight };
+  };
+
   // Numara birimin tamamını ortalar. Tek başına duran durak işareti kelimeden sayılmaz; birim alt satıra taşarsa başladığı satırdaki bölümü ortalanır
   const middleOf = (el: HTMLElement) => {
     const line = el.closest('.mushaf-line');
     const parts = partsOf(el).filter(part => part === el || (/\p{L}/u.test(part.textContent ?? '') && part.closest('.mushaf-line') === line));
-    return (Math.min(...parts.map(part => part.offsetLeft)) + Math.max(...parts.map(part => part.offsetLeft + part.offsetWidth))) / 2;
+    const boxes = parts.map(boxOf);
+    return (Math.min(...boxes.map(box => box.left)) + Math.max(...boxes.map(box => box.left + box.width))) / 2;
   };
 
-  const labelOf = (el: HTMLElement): Label => ({
-    n: Number(el.dataset.mark),
-    value: Number(el.dataset.value ?? el.dataset.mark),
-    tone: Number(el.dataset.tone || 0),
-    x: middleOf(el),
-    y: el.offsetTop + el.offsetHeight / 2 - parseFloat(getComputedStyle(el).fontSize) * (el.classList.contains('mushaf-ayah') ? 0.68 : 0.98) - hex * 0.45,
-  });
+  const labelOf = (el: HTMLElement): Label => {
+    const value = Number(el.dataset.value ?? el.dataset.mark);
+    const label = { n: Number(el.dataset.mark), value, tone: Number(el.dataset.tone || 0) };
+    const box = boxOf(el);
+    const font = parseFloat(getComputedStyle(el).fontSize);
+    const [w, h] = hexBox(value, hex);
+    if (!el.classList.contains('mushaf-ayah')) return { ...label, left: middleOf(el) - w / 2, top: box.top + box.height / 2 - font * 0.98 - hex * 0.45 - h / 2, width: w, height: h };
+    // Altıgen, numaranın iki yanından da tam piksel kadar içeride ya da dışarıda başlar
+    const insetX = toPixel((box.width - w) / 2);
+    const insetY = toPixel((box.height - h) / 2);
+    const lift = toPixel(font * 0.68 + hex * 0.45);
+    return { ...label, left: box.left + insetX + 0.004, top: box.top + insetY - lift + 0.004, width: box.width - insetX * 2, height: box.height - insetY * 2 };
+  };
 
   // Yazı tipi yüklenemezse satırlar taşabilir: en uzun satır sığana kadar küçültülür
   useLayoutEffect(() => {
@@ -156,7 +182,7 @@ const FitPage = ({ width, height, number, places, fitKey, upTo, children }: { wi
   };
 
   return (
-    <div data-hexes={allShut ? 'shut' : 'shown'} className="absolute inset-0 flex flex-col" style={{ padding: `${width * TOP}px ${width * sideOf(width)}px ${width * BOTTOM}px`, '--hex': `${hex}px`, '--line': `${lineHeightOf(width, height)}px` } as React.CSSProperties}>
+    <div data-hexes={allShut ? 'shut' : 'shown'} className="absolute inset-0 flex flex-col" style={{ padding: `${width * TOP}px ${width * sideOf(width)}px ${width * BOTTOM}px`, '--hex': `${hex}px`, '--ayah': `${toPixel(fontOf(width) * AYAH_SIZE)}px`, '--line': `${lineHeightOf(width, height)}px` } as React.CSSProperties}>
       <div aria-hidden="true" className="mushaf-rule" style={{ top: width * (TOP - RULE), bottom: width * BOTTOM + FOOTER - 6, left: width * (sideOf(width) - RULE), right: width * (sideOf(width) - RULE) }} />
       <div dir="rtl" lang="ar" className={`mushaf-text flex-1 min-h-0 flex flex-col ${number === 1 ? 'justify-center' : ''}`} onPointerOver={onPointerOver} onPointerDown={onPointerOver} onPointerLeave={() => setHover(null)}>
         <div ref={innerRef} className="relative">
@@ -166,7 +192,7 @@ const FitPage = ({ width, height, number, places, fitKey, upTo, children }: { wi
           ))}
           {/* Üzerine gelinen numara: sayımdaki altıgen öne çıkar; sayım oynatılmadıysa aynı altıgen yerinde belirir */}
           {hover && hover.n > 0 && !labels.some(l => l.n === hover.n) && (
-            <Hex n={hover.n} value={hover.value} size={hex} tone={hover.tone} className="mushaf-hex-raised absolute -translate-x-1/2 -translate-y-1/2" style={{ left: hover.x, top: hover.y }} />
+            <Hex n={hover.n} value={hover.value} size={hex} tone={hover.tone} className="mushaf-hex-raised absolute" style={{ left: hover.left, top: hover.top, width: hover.width, height: hover.height }} />
           )}
         </div>
       </div>
