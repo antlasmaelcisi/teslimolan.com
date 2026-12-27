@@ -1,0 +1,2 @@
+# Mushaf metni her bilgisayarda aynı kalır; Windows satır sonu eklenirse satır düzeni bozulur
+src/data/mushaf.txt text eol=lf

@@ -20,11 +20,11 @@ const AyahNumber: React.FC<{ n: number; id: string; mark?: Mark; lit: boolean; r
   );
 };
 
-// Altıgen sıra numarası ya da değer (value); büyük sayılarda yana doğru uzar
-const hexUnits = (n: number) => 26 + Math.max(0, String(n).length - 2) * 8;
+// Altıgen sıra numarası ya da değer (value): tepesi hep düzdür, büyük sayılarda yana doğru uzar
+const hexUnits = (n: number) => 28 + Math.max(0, String(n).length - 2) * 8;
 export const Hex: React.FC<{ n: number; value?: number; size: number; tone?: number; className?: string; style?: React.CSSProperties }> = ({ n, value = n, size, tone = 0, className = '', style }) => {
   const w = hexUnits(value);
-  const points = w === 26 ? '13,1.5 24,7.75 24,20.25 13,26.5 2,20.25 2,7.75' : `9,2 ${w - 9},2 ${w - 1.5},14 ${w - 9},26 9,26 1.5,14`;
+  const points = `7.5,2 ${w - 7.5},2 ${w - 1},14 ${w - 7.5},26 7.5,26 1,14`;
   return (
     <svg
       viewBox={`0 0 ${w} 28`}
@@ -44,7 +44,8 @@ export const Hex: React.FC<{ n: number; value?: number; size: number; tone?: num
 const hexSize = (pageWidth: number) => Math.min(22, Math.max(15, pageWidth * 0.048));
 
 // Oynatılırken sırası henüz gelmemiş birimler işaretsiz durur; numarasız vurgular hep görünür
-const isLit = (m: Mark, upTo: number) => (m.n ?? m.unit ?? 0) <= upTo;
+// Sırası olmayan işaret sayıma katılmayan vurgudur; o anlatılana kadar (dim) işaretsiz görünür
+const isLit = (m: Mark, upTo: number, dim = false) => { const at = m.n ?? m.unit; return at === undefined ? !dim : at <= upTo; };
 
 interface Place { sura: number; rest: string }
 interface Label { n: number; value: number; tone: number; x: number; y: number }
@@ -64,8 +65,8 @@ const fontOf = (width: number) => (width * (1 - sideOf(width) * 2)) / LINE_EM;
 const lineHeightOf = (width: number, height: number) => (height - width * (TOP + BOTTOM) - FOOTER) / LINES;
 
 // Yazı boyutu ve satır yüksekliği her sayfada, sayım sırasında da aynıdır. Sayılmış birimlerin numaraları
-// her sayfada üzerlerinde durur. Oynatıcıdaki altıgen düğmesi ya da kitaptaki bir numaraya veya harfe tıklamak
-// hepsini kapatır, tekrarı açar; kapalıyken üzerine gelinen numara yine görünür. Bütün sayfalar ve maddeler aynı durumu paylaşır.
+// her sayfada üzerlerinde durur. Kitaptaki bir numaraya tıklamak hepsini kapatır, oynatıcıdaki altıgen düğmesi
+// kapatır ve açar; kapalıyken üzerine gelinen numara yine görünür. Bütün sayfalar ve maddeler aynı durumu paylaşır.
 const numbers = { shown: true, listeners: new Set<() => void>() };
 const subscribeNumbers = (fn: () => void) => { numbers.listeners.add(fn); return () => { numbers.listeners.delete(fn); }; };
 export const toggleNumbers = () => { numbers.shown = !numbers.shown; numbers.listeners.forEach(fn => fn()); };
@@ -84,11 +85,27 @@ const FitPage = ({ width, height, number, places, fitKey, upTo, children }: { wi
   const allShut = !useNumbersShown();
   const hex = hexSize(width);
 
+  // Birimin bu sayfadaki bütün kelimeleri; el, numarayı taşıyan ilk kelimedir
+  const partsOf = (el: HTMLElement) => {
+    const size = Number(el.dataset.size || 1);
+    if (size < 2) return [el];
+    const all = Array.from(innerRef.current?.querySelectorAll('[data-unit]') ?? []) as HTMLElement[];
+    const at = all.indexOf(el);
+    return all.slice(at, at + size).filter(part => part.dataset.unit === el.dataset.unit);
+  };
+
+  // Numara birimin tamamını ortalar. Tek başına duran durak işareti kelimeden sayılmaz; birim alt satıra taşarsa başladığı satırdaki bölümü ortalanır
+  const middleOf = (el: HTMLElement) => {
+    const line = el.closest('.mushaf-line');
+    const parts = partsOf(el).filter(part => part === el || (/\p{L}/u.test(part.textContent ?? '') && part.closest('.mushaf-line') === line));
+    return (Math.min(...parts.map(part => part.offsetLeft)) + Math.max(...parts.map(part => part.offsetLeft + part.offsetWidth))) / 2;
+  };
+
   const labelOf = (el: HTMLElement): Label => ({
     n: Number(el.dataset.mark),
     value: Number(el.dataset.value ?? el.dataset.mark),
     tone: Number(el.dataset.tone || 0),
-    x: el.offsetLeft + el.offsetWidth / 2,
+    x: middleOf(el),
     y: el.offsetTop + el.offsetHeight / 2 - parseFloat(getComputedStyle(el).fontSize) * (el.classList.contains('mushaf-ayah') ? 0.68 : 0.98) - hex * 0.45,
   });
 
@@ -126,7 +143,10 @@ const FitPage = ({ width, height, number, places, fitKey, upTo, children }: { wi
   // Harfin ya da üstündeki numaranın sıra numarası
   const markAt = (target: EventTarget) => {
     const hexEl = (target as Element).closest?.('[data-hex]') as HTMLElement | null;
-    const el = hexEl ? innerRef.current?.querySelector<HTMLElement>(`[data-mark="${hexEl.dataset.hex}"]`) : (target as HTMLElement).closest<HTMLElement>('[data-mark]');
+    const markOf = (n?: string) => innerRef.current?.querySelector<HTMLElement>(`[data-mark="${n}"]`);
+    const word = (target as HTMLElement).closest<HTMLElement>('[data-verse]'); // birimin sonraki kelimeleri numara taşımaz, ilkine bakılır
+    const first = word && !word.dataset.mark ? markOf(word.dataset.unit) : null;
+    const el = hexEl ? markOf(hexEl.dataset.hex) : first && partsOf(first).includes(word!) ? first : (target as HTMLElement).closest<HTMLElement>('[data-mark]');
     return el && Number(el.dataset.mark) <= upTo ? el : null;
   };
   const onPointerOver = (e: React.PointerEvent) => {
@@ -134,7 +154,9 @@ const FitPage = ({ width, height, number, places, fitKey, upTo, children }: { wi
     setHover(el ? labelOf(el) : null);
     if (el && Number(el.dataset.mark) === upTo) setSeen(upTo);
   };
+  // Harfe tıklamak ayeti işaretler (AyahTools); numaraları açıp kapatan, altıgenin kendisidir
   const onClick = (e: React.MouseEvent) => {
+    if (!(e.target as Element).closest('[data-hex]')) return;
     const n = Number(markAt(e.target)?.dataset.mark);
     if (labels.some(l => l.n === n)) toggleNumbers();
   };
@@ -169,11 +191,11 @@ const FixedWord: React.FC<{ fix?: Fix; children: React.ReactNode }> = ({ fix, ch
 
 // Ayet metni: işaretli harf ve kelimeler sarılır, kalanı düz metin olarak kalır
 // (yalnızca from–to arasındaki kelimeler; işaretler ayetin başından sayılır)
-const VerseText = ({ part: { verse, from, to }, marks, upTo }: { part: Part; marks?: VerseMarks; upTo: number }) => {
+const VerseText = ({ part: { verse, from, to }, marks, upTo, dim }: { part: Part; marks?: VerseMarks; upTo: number; dim: boolean }) => {
   if (!marks?.letters && !marks?.words && !verse.fixed) return <>{verse.text.split(' ').slice(from, to).join(' ')}</>;
   const { letters, words } = marks ?? {};
   const glow = (key: number, text: string, m: Mark) => (
-    <span key={key} data-verse={verseKey(verse)} data-mark={m.n} data-unit={m.n ?? m.unit ?? 0} data-value={m.value} data-tone={m.tone} className={isLit(m, upTo) ? `mushaf-glow mushaf-tone-${m.tone ?? 0}` : undefined}>{text}</span>
+    <span key={key} data-verse={verseKey(verse)} data-mark={m.n} data-unit={m.n ?? m.unit ?? 0} data-value={m.value} data-size={m.n && m.size} data-tone={m.tone} className={isLit(m, upTo, dim) ? `mushaf-glow mushaf-tone-${m.tone ?? 0}` : undefined}>{text}</span>
   );
 
   if (!letters) {
@@ -219,11 +241,12 @@ interface MushafPageProps {
   verses: Map<string, VerseMarks>;
   suras: Map<number, number>;
   upTo: number; // oynatılırken o ana kadar sayılan birim; sonrakiler henüz işaretsiz görünür
+  dim: boolean; // sayıma katılmayan vurgu henüz anlatılmadı
   gap: boolean; // Sure 9'un başında eksik Besmele'nin yeri gösterilir
 }
 
 // Mushafın tek sayfası; seçili maddenin saydığı harf, kelime, ayet ya da sureler parlar
-const MushafPage = ({ quran, page, claimId, width, height, verses: marks, suras, upTo, gap }: MushafPageProps) => {
+const MushafPage = ({ quran, page, claimId, width, height, verses: marks, suras, upTo, dim, gap }: MushafPageProps) => {
   const { lines, sections } = useMemo(() => {
     const lines = layoutOf(quran)[page - 1] ?? [];
     const sections: { sura: Sura; starts: boolean; parts: Part[] }[] = [];
@@ -241,8 +264,10 @@ const MushafPage = ({ quran, page, claimId, width, height, verses: marks, suras,
     const running = !m?.verse && m?.running !== undefined && m.running <= upTo ? m.running : undefined;
     return (
       <React.Fragment key={`${verseKey(v)}-${p.from}`}>
-        <VerseText part={p} marks={m} upTo={upTo} />{' '}
-        {ends && v.ayah > 0 && <AyahNumber n={v.ayah} id={verseKey(v)} mark={m?.verse} lit={!!m?.verse && isLit(m.verse, upTo)} running={running} />}{' '}
+        <span data-ayet={verseKey(v)} className="mushaf-verse">
+          <VerseText part={p} marks={m} upTo={upTo} dim={dim} />
+          {ends && v.ayah > 0 && <>{' '}<AyahNumber n={v.ayah} id={verseKey(v)} mark={m?.verse} lit={!!m?.verse && isLit(m.verse, upTo)} running={running} /></>}
+        </span>{' '}
       </React.Fragment>
     );
   };
@@ -258,7 +283,7 @@ const MushafPage = ({ quran, page, claimId, width, height, verses: marks, suras,
       <div data-unit={order} data-seen={lit && order === seenHead ? '' : undefined} onPointerEnter={() => { if (lit && order === upTo) setSeenHead(order); }} className={`mushaf-head relative px-[0.8em] rounded-lg border flex items-center justify-between gap-3 transition-colors duration-300 ${lit ? `mushaf-frame ${tone}` : 'border-black/20'}`}>
         <span className={lit ? `mushaf-glow ${tone}` : ''}>{sura.name}</span>
         {gap && sura.number === 9 && <span dir="ltr" lang="tr" className="mushaf-gap">Besmele yok</span>}
-        {lit && <Hex n={order} tone={toneOf(order)} size={hexSize(width) * 1.2} className={`mushaf-hex-live shrink-0 ${order === upTo ? 'mushaf-hex-now' : ''}`} />}
+        {lit && <Hex n={order} tone={toneOf(order)} size={hexSize(width) * 1.2} className={`mushaf-hex-live absolute left-1/2 top-[-0.5em] -translate-x-1/2 -translate-y-1/2 ${order === upTo ? 'mushaf-hex-now' : ''}`} />}
         <span dir="ltr" lang="tr" className={`mushaf-sura-name ${lit ? `mushaf-glow ${tone}` : ''}`}>{sura.number}. {sura.latin}</span>
       </div>
     );
@@ -273,7 +298,7 @@ const MushafPage = ({ quran, page, claimId, width, height, verses: marks, suras,
   const renderLine = (line: Line, i: number) => {
     if (line.kind === 'head') return <div key={i} className="mushaf-line flex flex-col justify-center">{renderHead(line.sura)}</div>;
     if (line.kind === 'remark') return <React.Fragment key={i}>{remark}</React.Fragment>;
-    return <div key={i} className={`mushaf-line ${line.center ? 'text-center' : line.short ? 'text-start' : 'mushaf-line-full'}`}>{line.parts.map(renderPart)}</div>;
+    return <div key={i} className={`mushaf-line ${line.center ? 'text-center' : line.last ? 'text-start' : 'mushaf-line-full'}`}>{line.parts.map(renderPart)}</div>;
   };
 
   return (

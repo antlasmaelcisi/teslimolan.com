@@ -579,6 +579,12 @@ table td em {
 .mushaf-leaf .mushaf-hex { animation: none; transition: none; }
 .mushaf-leaf .mushaf-hex-flash { --hex-shown: 0; }
 .mushaf-text { font-family: "Noto Sans Arabic", "Geeza Pro", "Segoe UI", sans-serif; line-height: 2.05; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; }
+/* Ayetin fosforu: imlecin altındaki mavi, tıklanan sarı. Yatayda pay bırakılmaz ki kelimeler yerinden oynamasın */
+.mushaf-cover, .mushaf-leaf { --fosfor-secili: rgba(255, 230, 0, 0.42); }
+.mushaf-verse { cursor: pointer; border-radius: 0.45em; background-color: var(--fosfor, transparent); }
+.mushaf-verse[data-fosfor] { background-color: var(--fosfor, rgba(90, 200, 250, 0.34)); }
+.mushaf-verse ::selection, .mushaf-verse::selection { background: rgba(0, 122, 255, 0.35); }
+.mushaf-ayah { user-select: none; -webkit-user-select: none; }
 .mushaf-ayah { position: relative; display: inline-block; width: 1.45em; height: 1.45em; margin: 0 0.04em; vertical-align: -0.41em; line-height: 0; --ring: #1F7144; }
 .mushaf-ayah svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .mushaf-ayah circle { fill: #fbf6e4; stroke: var(--ring); stroke-width: 1.8; }
@@ -629,15 +635,17 @@ body.dark .mushaf-term { --flight: rgba(28, 28, 30, 0.95); }
 /* O ayetin sonuna kadarki toplam; ayet numarasının üzerine gelince görünür */
 .mushaf-running { position: absolute; z-index: 1; left: 50%; bottom: 100%; translate: -50% 0; padding: 0.25em 0.5em; border-radius: 6px; background: rgba(0, 0, 0, 0.8); font: 700 12px/1 var(--font-sans); font-variant-numeric: tabular-nums; color: #ffffff; opacity: 0; pointer-events: none; }
 .mushaf-ayah:hover .mushaf-running { opacity: 1; }
-/* Standart satır: her sayfada aynı yükseklik; dolu satır iki kenara yaslanır */
+/* Standart satır: her sayfada aynı yükseklik; iki kenara yaslanır, surenin son satırı ise sağdan başlayıp kendi genişliğinde kalır */
 .mushaf-line { height: var(--line); line-height: var(--line); white-space: nowrap; }
 .mushaf-line-full { text-align: justify; text-align-last: justify; }
 .mushaf-head { line-height: calc(var(--line) * 0.8); }
 .mushaf-hex { overflow: visible; pointer-events: none; }
-.mushaf-hex-body { fill: #ffffff; stroke: var(--tone); stroke-width: 2; }
+/* İçi kendi renginde; ince beyaz kenar, üst üste binen numaraları birbirinden ayırır */
+.mushaf-hex-body { fill: var(--tone); stroke: #ffffff; stroke-width: 1.25; stroke-linejoin: round; }
 /* Işıltı çizimin parçasıdır: filtre gibi ağır değildir, dönen yaprakta ve kapakta da hiç kapanmaz */
 .mushaf-hex-glow { fill: none; stroke: var(--tone); stroke-opacity: 0.08; stroke-linejoin: round; pointer-events: none; }
-.mushaf-hex text { font-family: var(--font-sans); font-weight: 700; fill: #1d1d1f; }
+.mushaf-hex text { font-family: var(--font-sans); font-weight: 700; fill: #ffffff; }
+.mushaf-hex.mushaf-tone-2 text { fill: #1d1d1f; }
 /* Sayılanların numaraları sayım boyunca ve sonrasında görünür, o anki biraz büyüktür; tıklanan numara kapanır, yeniden tıklanınca açılır */
 /* Büyüklük ve görünürlük, kayıtlı değişkenlerle canlandırılır. opacity ve scale doğrudan canlandırılırsa tarayıcı altıgeni
    ayrı katmana alır, o sürede altındaki sayfayı başka çözünürlükte çizer ve yazılar bir an incelip kalınlaşır */

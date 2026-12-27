@@ -79,7 +79,7 @@ export function splitWords(text: string, joined = true): string[] {
 
 function parse(file: string): Sura[] {
   const quran: Sura[] = [];
-  file.split('\n').filter(Boolean).forEach(line => {
+  file.split(/\r?\n/).filter(Boolean).forEach(line => {
     const [head, ...rest] = line.split('|');
     if (head.startsWith('#')) {
       quran.push({ number: Number(head.slice(1)), name: rest[0], latin: rest[1], lines: rest[2], page: 0, verses: [] });

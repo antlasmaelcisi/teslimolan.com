@@ -12,7 +12,7 @@ const REMARK_LINES = 2; // Sure 9'un sonundaki açıklama
 
 // Ayetin bir satıra düşen kelimeleri; to ayetin sonuysa ardından ayet numarası gelir
 export interface Part { verse: Verse; from: number; to: number }
-export interface Line { kind: 'head' | 'text' | 'remark'; sura: Sura; parts: Part[]; center?: boolean; short?: boolean } // short: surenin kısa son satırı, sağa yaslanır
+export interface Line { kind: 'head' | 'text' | 'remark'; sura: Sura; parts: Part[]; center?: boolean; last?: boolean } // last: surenin son satırı, kelimeleri açılmadan sağa yaslanır
 
 const layouts = new WeakMap<Sura[], Line[][]>();
 export const layoutOf = (quran: Sura[]) => layouts.get(quran)!;
@@ -49,7 +49,6 @@ export function paginate(quran: Sura[]) {
     const whole = (verse: Verse): Part => ({ verse, from: 0, to: verse.text.split(' ').length });
     if (hasLone) put({ kind: 'text', sura, center: true, parts: [whole(sura.verses[0])] });
     const words = verses.map(whole);
-    const isShort = sura.lines.endsWith('.');
     const sizes = Array.from(sura.lines.replace('.', '')).map(c => parseInt(c, 36));
     let at = 0;
     let token = 0;
@@ -63,7 +62,7 @@ export function paginate(quran: Sura[]) {
         token += take;
         if (token === to) { at++; token = 0; }
       }
-      put({ kind: 'text', sura, parts, short: isShort && i === sizes.length - 1 });
+      put({ kind: 'text', sura, parts, last: i === sizes.length - 1 });
     });
     if (at !== words.length) throw new Error(`Sure ${sura.number}: satır tablosu metinle uyuşmuyor`);
     if (sura.number === 9) put({ kind: 'remark', sura, parts: [] }, REMARK_LINES);

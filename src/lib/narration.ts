@@ -85,6 +85,7 @@ const nameOfResult = (id: number) => Object.keys(RESULTS).find(name => RESULTS[n
 
 // Ara cümlesi olan ya da kalıba sığmayan maddeler; -1 yazılmazsa sonuç RESULTS'taki adıyla söylenir
 const SCRIPTS: Record<number, Script> = {
+  12: { [-1]: `${sura(74, 'in')} otuzuncu ayetinde on dokuz sayısı vardır.` },
   13: {
     0: `${sura(74, 'in')} otuzuncu ayetinde on dokuz sayısı vardır.`,
     1: 'Vahiy sırasında bu ayetten sonra on dokuz harfli Besmele vardır.',

@@ -5,6 +5,7 @@ import MushafPage, { Hex, toggleNumbers, useNumbersShown } from './MushafPage';
 import Subtitle, { clearSide, Side, SourcePanel } from './Subtitle';
 import PlayerBar from './PlayerBar';
 import SeekBar from './SeekBar';
+import AyahTools from './AyahTools';
 import ClaimInfo, { hasInfo } from './ClaimInfo';
 import { beatsOf, CLAIMS, Claim, countClaim, kindOfTerm, kindOfTotal, Term, toneOf, VerseMarks } from '../lib/claims';
 import { tick } from '../lib/tick';
@@ -75,6 +76,8 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
   const isReading = line !== undefined && line !== readLine;
   // Son adımdan sonra (tümü oynarken sonraki maddeye geçilmeden önce de) sayım bitmiş sayılır
   const reached = step === null || step === steps.length ? Infinity : step ? steps[step - 1].to : 0;
+  // Sayıma katılmayan vurgu, anlatıldığı adıma kadar işaretsizdir
+  const isDim = step !== null && steps.findIndex(s => s.lights !== undefined) >= step;
   // Her sayfadaki ilk ve son birim: sayım yalnızca o an sayılan sayfayı yeniden çizer
   const spans = useMemo(() => {
     const map = new Map<number, { first: number; last: number }>();
@@ -216,8 +219,9 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
     if (!playing || !step) return;
     if (silent) { playedStep.current = step; return; }
     for (let at = playedStep.current < step ? playedStep.current : step - 1; at < step; at++) {
-      const { to, turn, ms } = steps[at];
-      if (to > (steps[at - 1]?.to ?? 0)) tick(result?.tones?.[to - 1] ?? toneOf(to), turn ? ms / speed / 1000 : undefined);
+      const { to, turn, ms, lights } = steps[at];
+      if (lights !== undefined) tick(lights);
+      else if (to > (steps[at - 1]?.to ?? 0)) tick(result?.tones?.[to - 1] ?? toneOf(to), turn ? ms / speed / 1000 : undefined);
     }
     playedStep.current = step;
   }, [step]);
@@ -283,7 +287,7 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
     const sum = steps.findIndex(s => s.scene?.grand);
     const sumText = steps[sum]?.scene?.text;
     const last = steps[steps.length - 1].to;
-    return steps.map((s, i) => (!s.to || (sum >= 0 && s.to === last && (i >= sum || s.scene?.text === sumText)) ? null : result!.tones?.[s.to - 1] ?? toneOf(s.to)));
+    return steps.map((s, i) => (s.lights !== undefined ? s.lights : !s.to || (sum >= 0 && s.to === last && (i >= sum || s.scene?.text === sumText)) ? null : result!.tones?.[s.to - 1] ?? toneOf(s.to)));
   }, [perStep, result, steps]);
   const stepAt = (part: number) => (perStep ? part : steps.findIndex(s => s.to >= part) + 1);
   // Oynarken ya da duraklatılmışken durum korunur; başlamamış ya da bitmiş sayım oradan oynamaya başlar
@@ -376,10 +380,10 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
       // Sayım sonraki sayfalara geçse de bu sayfanın numaraları görünür kalır; ancak sayım bitince yanıp sönmeye başlar
       const upTo = focused || !span || reached === Infinity ? Infinity : reached > span.last ? span.last : reached < span.first ? (step === 0 ? -1 : 0) : reached; // sunuş okunurken (-1) hiçbir işaret görünmez
       return quran && result && (
-        <MushafPage quran={quran} page={p} claimId={claimId} width={width} height={height} verses={focused ?? result.verses} suras={result.suras} upTo={upTo} gap={!!claim.gap} />
+        <MushafPage quran={quran} page={p} claimId={claimId} width={width} height={height} verses={focused ?? result.verses} suras={result.suras} upTo={upTo} dim={isDim} gap={!!claim.gap} />
       );
     },
-    [quran, result, claimId, claim, spans, reached, step === 0, focused],
+    [quran, result, claimId, claim, spans, reached, step === 0, isDim, focused],
   );
 
   const muted = isDark ? 'text-gray-400' : 'text-gray-500';
@@ -451,6 +455,8 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
     />
   ) : scene?.source && <SourcePanel source={scene.source} side={side} />;
 
+  const textOfAyah = (key: string) => { const [sura, ayah] = key.split(':').map(Number); return quran[sura - 1].verses.find(v => v.ayah === ayah)?.text ?? ''; };
+
   const details = (!claim.info || result.pages.length > 1) && (
     <div className="px-5 pb-4 space-y-3">
       {!claim.info && (
@@ -521,7 +527,7 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
       <div ref={bookRef} className="flex-1 min-w-0 scroll-mt-20">
         <PlayerBar
           title={headline || `${claim.id}. ${claim.text}`}
-          badge={lastCounted && typeof tone === 'number' && <Hex n={lastCounted.to} tone={tone} size={18} className="shrink-0" />}
+          badge={!!lastCounted?.to && typeof tone === 'number' && <Hex n={lastCounted.to} tone={tone} size={18} className="shrink-0" />}
           status={status}
           scene={scene && <Subtitle key={claimId} scene={scene} speed={speed} open={perStep && !scene.grand && (scene.totals?.length ?? 0) < lastUnit} inkOf={inkOf} inkOfCount={label => kindInk(kindOfTotal(claim, label))} />}
           playLabel={steps.length || autoNext ? playLabel : 'Bu maddede sayım yok'}
@@ -556,7 +562,7 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
             />
           )}
         </PlayerBar>
-        <FlipBook ref={flipRef} page={page} lastPage={lastPage} onPageChange={changePage} renderPage={renderPage} isDark={isDark} onOpen={setOpenPages} overlay={overlay} speed={turnSpeed} zoomKey={claimId} chapters={chapters} />
+        <FlipBook ref={flipRef} page={page} lastPage={lastPage} onPageChange={changePage} renderPage={renderPage} isDark={isDark} onOpen={setOpenPages} overlay={<>{overlay}<AyahTools openPages={openPages} textOfAyah={textOfAyah} /></>} speed={turnSpeed} zoomKey={claimId} chapters={chapters} />
         <Source className={`lg:hidden mt-4 text-center ${isDark ? 'text-gray-400' : 'text-gray-600'}`} />
       </div>
     </div>

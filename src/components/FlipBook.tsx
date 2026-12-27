@@ -407,6 +407,9 @@ const FlipBook = ({ ref, page, lastPage, onPageChange, renderPage, isDark, onOpe
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (turn || e.button !== 0) return;
+    // Fareyle, tıklanmış ayetin üstünde sürüklemek metni seçer (AyahTools); başka her yerde sayfayı çevirir, yakınken kitabı kaydırır
+    const ayah = e.pointerType === 'mouse' ? (e.target as Element).closest<HTMLElement>('[data-ayet]')?.dataset.ayet : undefined;
+    if (ayah && ayah === e.currentTarget.dataset.marked) return;
     if (zoomed) {
       pan.current = { x: e.clientX - zoom.x, y: e.clientY - zoom.y };
       e.currentTarget.setPointerCapture(e.pointerId);
