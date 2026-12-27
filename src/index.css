@@ -586,11 +586,13 @@ table td em {
   --cam: rgba(255, 255, 255, 0.5);
   --cam-kenar: inset 0 0 0 1px rgba(255, 255, 255, 0.65), 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 1px 5px rgba(0, 0, 0, 0.16);
 }
-.mushaf-verse { cursor: pointer; border-radius: 0.45em; background: var(--secim, none) var(--fosfor, transparent); box-shadow: var(--fosfor-kenar, none); }
+.mushaf-verse { cursor: url('/mickey-cursor.svg') 16 2, pointer; border-radius: 0.45em; background: var(--secim, none) var(--fosfor, transparent); box-shadow: var(--fosfor-kenar, none); }
 .mushaf-verse[data-fosfor] {
   background-color: var(--fosfor, rgba(255, 255, 255, 0.2));
   box-shadow: var(--fosfor-kenar, inset 0 0 0 1px rgba(255, 255, 255, 0.5), 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.08));
 }
+/* Ayetin içindeki kelimeler de ayetin imlecini kullanır; yoksa span kuralı onları oka çevirir */
+.mushaf-verse * { cursor: inherit; }
 /* Tarayıcının seçim boyası yuvarlanamaz ve satır sonuna taşar; mavi onun yerine ayetin zeminine çizilir (AyahTools, --secim) */
 .mushaf-verse ::selection, .mushaf-verse::selection { background: transparent; }
 .mushaf-ayah { user-select: none; -webkit-user-select: none; }
@@ -676,7 +678,6 @@ body.dark .mushaf-term { --flight: rgba(28, 28, 30, 0.95); }
 @keyframes mushaf-hex-flash { 0% { --hex-shown: 0; --hex-size: 0.6; } 20%, 60% { --hex-shown: 1; --hex-size: 1.2; } 100% { --hex-shown: 0; --hex-size: 1.2; } }
 .mushaf-hex-flash { animation: mushaf-hex-flash 551ms ease-out forwards; }
 @media (prefers-reduced-motion: reduce) { .mushaf-hex-flash { animation: none; --hex-shown: 1; } }
-[data-hexes] [data-mark].mushaf-glow { cursor: pointer; }
 [data-hexes="shut"] .mushaf-head:not(:hover) .mushaf-hex-live { --hex-shown: 0; }
 [data-hexes="shut"] .mushaf-head:not(:hover):not([data-seen]) .mushaf-hex-now { animation: mushaf-hex-flash 551ms ease-out forwards; }
 @media (prefers-reduced-motion: reduce) { .mushaf-hex-live { animation: none; transition: none; } }
