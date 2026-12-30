@@ -752,7 +752,7 @@ export const CLAIMS: Claim[] = [
   { id: 19, text: "Besmele'deki kelimelerin geçiş sayıları 19'un 1, 142, 3 ve 6 katıdır. Bu çarpanların toplamı 152'dir.", expected: 152, unit: 'toplam', story: addFactors,
     count: q => { const d = basmalaWords(q); const t = basmalaCounts(q); d.show(ayahs(q, 1, 1, 1)[0], t); Object.values(NAMES).forEach((n, i) => d.row(n.label, `${t[i]} ÷ 19 = ${factorOf(t[i])}`)); d.total = +t.reduce((a, b) => a + b / 19, 0).toFixed(2); return d; } },
   { id: 20, finding: 'Besmele\'deki dört kelimenin geçiş sayıları, Tanrı\'nın dört isminin ebced değerlerine denktir.', text: "Besmele'deki kelimelerin geçiş sayıları (19, 2698, 57, 114), Tanrı'nın dört isminin ebced değerine karşılık gelir.", expected: 2888, unit: 'ebced toplamı', story: matchNames,
-    note: '“Yalnızca bu dört isim” ifadesi, isimlerin tam listesi mushaf metninde bulunmadığı için burada denetlenmez.',
+    note: '“Yalnızca bu dört isim” ifadesi, isimlerin tam listesi mushaf metninde bulunmadığı için burada denetlenmez.\nEditörün notu: Bu dört sayının toplamı 2888\'dir (19×152). Buradaki 152, 19. maddedeki çarpanların toplamıdır (1 + 142 + 3 + 6). O toplam da 19\'un katı olduğu için (19×8) 2888, 19\'a iki kez bölünür: 19×19×8. İkinci bölünme matematiksel bir zorunluluk değildir: Dört sayının her biri 19\'un katı olsa da çarpanlarının toplamı 19\'a bölünmeyebilirdi.',
     count: q => {
       const d = basmalaWords(q);
       const t = basmalaCounts(q);

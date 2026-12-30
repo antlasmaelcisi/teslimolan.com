@@ -39,7 +39,7 @@ const ClaimInfo: React.FC<ClaimInfoProps> = ({ claim, result, unfixed, onFix, on
         style={{ touchAction: 'pan-y' }}
       >
         <button type="button" aria-label="Açıklamayı kapat" title="Kapat" onClick={onClose} className="absolute right-1 top-1 p-2 rounded-lg text-white/80 hover:text-white"><X size={18} /></button>
-        {claim.note && <p>{claim.note}</p>}
+        {claim.note?.split('\n').map(part => <p key={part}>{part}</p>)}
         {result.legend && !result.rows.some(row => toneOfLabel(result.legend, row.label) !== undefined) && (
           <p className="flex flex-wrap gap-x-4">
             {result.legend.labels.map((label, tone) => <span key={label} className={`mushaf-count mushaf-tone-${tone} font-bold`}>{label}</span>)}
