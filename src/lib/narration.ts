@@ -174,7 +174,7 @@ const SCRIPTS: Record<number, Script> = {
     cues: { equal: 'Bu, Kaf ile başlayan iki suredeki Kaf sayısıyla aynıdır.' },
   },
   27: {
-    [-2]: 'On iki yerde Kavm, bir yerde İhvan. İhvan kelimesi yalnızca Sure ellide kullanılır.',
+    [-2]: 'On yerde Kavm, bir yerde İhvan. İhvan kelimesi yalnızca Sure ellide kullanılır.',
     [-1]: 'Sure ellideki Kaf sayısı, elli yedi. On dokuzun tam üç katı.',
     cues: { ihvan: `${sura(50, 'in')} on üçüncü ayetinde Lut'un halkı için Kavm değil, İhvan kelimesi kullanılır.` },
   },

@@ -412,15 +412,15 @@ const SETS: [string, string, number[]][] = [
 ];
 
 
-// Lut'un halkından söz eden ayetler: “kavm” ya da “ihvan” kelimesi Lut adına bağlıdır
+// Lut'un halkından söz eden ayetler, Reşad Halife'nin kitabında işaretlendiği gibi (s. 89-90)
+const LOT = ['7:80', '11:70', '11:74', '11:89', '22:43', '26:160', '27:54', '29:28', '38:13', '50:13', '54:33'];
 function lot(q: Sura[]) {
   const kinds = ['Kavm', 'İhvan'];
   const d = new Draft(q).colorBy(kinds);
   const counts = [0, 0];
   const forms = [/^(و|ف|ل|ي)*قوم(ه)?$/, /^(و)?اخون$/];
-  numbered(q).forEach(v => {
+  numbered(q).filter(v => LOT.includes(`${v.sura}:${v.ayah}`)).forEach(v => {
     const tokens = v.text.split(' ').map(skeleton);
-    if (!tokens.some(t => /^(و)?لوط(ا)?$/.test(t))) return;
     forms.forEach((form, f) => {
       // Aynı ayette başka kavimler de geçebilir (22:43); Lut adına bitişik olan öncelikli
       const found = tokens.map((t, i) => (form.test(t) ? i : -1)).filter(i => i >= 0);
@@ -777,7 +777,7 @@ export const CLAIMS: Claim[] = [
   { id: 26, finding: '“Mecid” kelimesinin ebced değeri, Kaf ile başlayan iki surenin her birindeki Kaf sayısıyla aynıdır.', text: "Sure 50'nin ilk ayeti Kuran'ı “Mecid” (Şanlı) olarak tanımlar. “Mecid” kelimesinin ebced değeri 57'dir ve bu, “Kaf” ile başlayan iki suredeki “Kaf” sayısıyla aynıdır.", expected: 57, unit: 'ebced', story: spellMajid, note: 'Kelimenin başındaki “ال” (El-) takısı hesaba katılmaz.',
     count: q => { const d = new Draft(q); const v = ayahs(q, 50, 1, 1)[0]; const values = MAJID.map(([char]) => ABJAD[char]); d.spell(v, findPhrase(v, [/^المجيد$/]), 2, values); MAJID.forEach(([char, label], i) => d.row(`${label} ${char}`, values[i])); d.total = values.reduce((a, b) => a + b, 0); return d; } },
   { id: 27, finding: 'Lut\'un halkı yalnızca Sure 50\'de “Kavm” yerine “İhvan” diye anılır.', text: "Lut'un halkı Kuran'da her yerde “Kavm” olarak anılır; yalnızca Sure 50'de “İhvan” kelimesi kullanılır. “Kavm” denseydi Sure 50'deki “Kaf” sayısı 57 değil 58 olur, 19'un katı olmazdı.", expected: 1, unit: 'yerde “İhvan”',
-    note: "Lut adının bu iki kelimeden biriyle birlikte geçtiği ayetler işaretlenir. Benzer bir örnek: “Mim” ile başlayan Sure 3'te (3:96) “Mekke” yerine “Bekke” kelimesi kullanılır. “Mekke” denseydi Sure 3'teki toplam 5662 değil 5663 olur, 19'un katı olmazdı.", story: onlyIkhwan, count: lot },
+    note: "Reşad Halife'nin kitabında gösterilen ayetler işaretlenir. Benzer bir örnek: “Mim” ile başlayan Sure 3'te (3:96) “Mekke” yerine “Bekke” kelimesi kullanılır. “Mekke” denseydi Sure 3'teki toplam 5662 değil 5663 olur, 19'un katı olmazdı.", story: onlyIkhwan, count: lot },
   { id: 28, text: '“Nun” harfiyle başlayan Sure 68 içinde 133 tane “Nun” vardır.', expected: 133, unit: 'harf',
     note: '68:1\'deki Başlangıç Seti birçok mushafta “ن” olarak geçer. Reşad Halife\'nin kitabında “نون” yazılıdır; burada da öyle yazılmıştır ve iki Nun sayılır.',
     fixed: [68], count: initials([68], 'N') },
