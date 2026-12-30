@@ -730,13 +730,13 @@ export const CLAIMS: Claim[] = [
   { id: 12, text: 'Dördüncü vahiy (74:1-30), 19 sayısının kendisini getirir (74:30).', expected: 19, unit: '', info: true, story: (_, q) => [lightNineteen(q)],
     note: '74:30: “Üzerinde on dokuz var.” Parlayan iki kelime “on dokuz” demektir. Bu madde bir sayım değil, ayette geçen sayıdır.',
     count: q => { const d = new Draft(q); const v = ayahs(q, 74, 30, 30)[0]; d.highlight(v, findPhrase(v, [/^تسعة$/, /^عشر$/]), 2); return d; } },
-  { id: 13, finding: '“On dokuz” kelimesini içeren ayetten sonra inen vahiy, 19 harfli Besmele\'dir.', text: "Vahiy sırasına göre 74:30'da geçen 19 sayısını, 19 harfli Besmele (1:1) takip eder.", expected: 19, unit: 'harf (1:1)',
+  { id: 13, finding: '“On dokuz” kelimesini içeren ayetten sonra inen vahiy, 19 harfli Besmele\'dir.', text: "Vahiy sırasına göre 74:30'da geçen 19 sayısını, beşinci vahiy olan Sure 1'in 19 harfli Besmele'si (1:1) takip eder.", expected: 19, unit: 'harf (1:1)',
     story: nineteenThenBasmala,
     note: 'Vahiy sırası mushaf metninden sayılamaz; burada yalnızca 74:30 ve 1:1 gösterilir.',
     count: q => { const d = new Draft(q); const v = ayahs(q, 74, 30, 30)[0]; d.highlight(v, findPhrase(v, [/^تسعة$/, /^عشر$/]), 2); d.letters(ayahs(q, 1, 1, 1)); return d; } },
   { id: 14, text: "Besmele'nin ilk kelimesi “İsm”, Kuran'da 19 kez geçer.", expected: 19, unit: 'geçiş', note: '“اسم”, “باسم” ve “الاسم” yazımları sayılır. Besmele\'deki bitişik “بسم” yazımı (madde 15) ile “اسمه” gibi ek almış ve çoğul biçimler sayılmaz.', count: name('ism') },
   { id: 15, text: "“Bsm” kelimesi kendine özgü yazılışıyla Kuran'da 3 kez geçer (1:1, 11:41, 27:30). Geçiş sayısı ile sure ve ayet numaralarının toplamı 114'tür.", expected: 114, unit: 'toplam', story: addNumbers,
-    note: 'Numaralı ayetler sayılır; sure başlarındaki numarasız Besmeleler sayılmaz.',
+    note: 'Besmele\'deki harfler, “Bsm”nin “B”si dışında, Kuranî Başlangıçlardaki harflerdir. Bu yüzden 14. maddede “İsm” kelimesi sayılır. Burada numaralı ayetler sayılır; sure başlarındaki numarasız Besmeleler sayılmaz.',
     count: q => {
       const d = new Draft(q);
       const times = d.words(numbered(q), w => skeleton(w) === 'بسم');
@@ -761,7 +761,7 @@ export const CLAIMS: Claim[] = [
       d.total = DIVINE_NAMES.reduce((sum, [, ar]) => sum + abjad(ar), 0);
       return d;
     } },
-  { id: 21, text: "Besmele Sure 9'da yoktur, ancak 27:30'da fazladan bir Besmele bulunur. Böylece Kuran'daki Besmele sayısı 114'tür.", expected: 114, unit: 'Besmele', gap: true, story: missingAndExtra,
+  { id: 21, text: "Besmele Sure 9'un başında yoktur; bu yüzden 114 surenin yalnızca 113'ü Besmele ile başlar. 27:30'daki fazladan Besmele bu eksiği tamamlar ve sayı 114 olur.", expected: 114, unit: 'Besmele', gap: true, story: missingAndExtra,
     count: q => {
       const d = new Draft(q);
       q.forEach(s => s.verses.forEach(v => { const i = findPhrase(v, BASMALA); if (i >= 0) d.phrase(v, i, 4); }));
@@ -777,7 +777,7 @@ export const CLAIMS: Claim[] = [
   { id: 26, finding: '“Mecid” kelimesinin ebced değeri, Kaf ile başlayan iki surenin her birindeki Kaf sayısıyla aynıdır.', text: "Sure 50'nin ilk ayeti Kuran'ı “Mecid” (Şanlı) olarak tanımlar. “Mecid” kelimesinin ebced değeri 57'dir ve bu, “Kaf” ile başlayan iki suredeki “Kaf” sayısıyla aynıdır.", expected: 57, unit: 'ebced', story: spellMajid, note: 'Kelimenin başındaki “ال” (El-) takısı hesaba katılmaz.',
     count: q => { const d = new Draft(q); const v = ayahs(q, 50, 1, 1)[0]; const values = MAJID.map(([char]) => ABJAD[char]); d.spell(v, findPhrase(v, [/^المجيد$/]), 2, values); MAJID.forEach(([char, label], i) => d.row(`${label} ${char}`, values[i])); d.total = values.reduce((a, b) => a + b, 0); return d; } },
   { id: 27, finding: 'Lut\'un halkı yalnızca Sure 50\'de “Kavm” yerine “İhvan” diye anılır.', text: "Lut'un halkı Kuran'da her yerde “Kavm” olarak anılır; yalnızca Sure 50'de “İhvan” kelimesi kullanılır. “Kavm” denseydi Sure 50'deki “Kaf” sayısı 57 değil 58 olur, 19'un katı olmazdı.", expected: 1, unit: 'yerde “İhvan”',
-    note: "Lut adının bu iki kelimeden biriyle birlikte geçtiği ayetler işaretlenir.", story: onlyIkhwan, count: lot },
+    note: "Lut adının bu iki kelimeden biriyle birlikte geçtiği ayetler işaretlenir. Benzer bir örnek: “Mim” ile başlayan Sure 3'te (3:96) “Mekke” yerine “Bekke” kelimesi kullanılır. “Mekke” denseydi Sure 3'teki toplam 5662 değil 5663 olur, 19'un katı olmazdı.", story: onlyIkhwan, count: lot },
   { id: 28, text: '“Nun” harfiyle başlayan Sure 68 içinde 133 tane “Nun” vardır.', expected: 133, unit: 'harf',
     note: '68:1\'deki Başlangıç Seti birçok mushafta “ن” olarak geçer. Reşad Halife\'nin kitabında “نون” yazılıdır; burada da öyle yazılmıştır ve iki Nun sayılır.',
     fixed: [68], count: initials([68], 'N') },
