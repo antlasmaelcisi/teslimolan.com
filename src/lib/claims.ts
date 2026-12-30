@@ -749,7 +749,7 @@ export const CLAIMS: Claim[] = [
   { id: 16, text: "Besmele'nin ikinci kelimesi “Allah”, Kuran'da 2698 kez geçer.", expected: 2698, unit: 'geçiş', note: 'Sure başlarındaki numarasız Besmeleler ve “اللهم” (5 yerde) sayılmaz. 9:128-129 bu mushafta yer almaz.', count: name('allah') },
   { id: 17, text: "Besmele'nin üçüncü kelimesi “Rahman”, Kuran'da 57 kez geçer.", expected: 57, unit: 'geçiş', note: 'Sure başlarındaki numarasız Besmeleler sayılmaz. 9:128-129 bu mushafta yer almaz.', count: name('rahman') },
   { id: 18, text: "Besmele'nin dördüncü kelimesi “Rahim”, Kuran'da 114 kez geçer.", expected: 114, unit: 'geçiş', note: 'Sure başlarındaki numarasız Besmeleler sayılmaz. 9:128-129 bu mushafta yer almaz.', count: name('rahim') },
-  { id: 19, text: "Besmele'deki kelimelerin geçiş sayılarının çarpanlarının toplamı (1 + 142 + 3 + 6) 152'dir.", expected: 152, unit: 'toplam', story: addFactors,
+  { id: 19, text: "Besmele'deki kelimelerin geçiş sayıları 19'un 1, 142, 3 ve 6 katıdır. Bu çarpanların toplamı 152'dir.", expected: 152, unit: 'toplam', story: addFactors,
     count: q => { const d = basmalaWords(q); const t = basmalaCounts(q); d.show(ayahs(q, 1, 1, 1)[0], t); Object.values(NAMES).forEach((n, i) => d.row(n.label, `${t[i]} ÷ 19 = ${factorOf(t[i])}`)); d.total = +t.reduce((a, b) => a + b / 19, 0).toFixed(2); return d; } },
   { id: 20, finding: 'Besmele\'deki dört kelimenin geçiş sayıları, Tanrı\'nın dört isminin ebced değerlerine denktir.', text: "Besmele'deki kelimelerin geçiş sayıları (19, 2698, 57, 114), Tanrı'nın dört isminin ebced değerine karşılık gelir.", expected: 2888, unit: 'ebced toplamı', story: matchNames,
     note: '“Yalnızca bu dört isim” ifadesi, isimlerin tam listesi mushaf metninde bulunmadığı için burada denetlenmez.',

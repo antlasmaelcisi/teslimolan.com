@@ -220,7 +220,7 @@ const BLOG: Record<number, string> = {
   16: "Besmele'nin ikinci kelimesi Allah, Kuran'da iki bin altı yüz doksan sekiz kez geçer.",
   17: "Besmele'nin üçüncü kelimesi Rahman, Kuran'da elli yedi kez geçer.",
   18: "Besmele'nin dördüncü kelimesi Rahim, Kuran'da yüz on dört kez geçer.",
-  19: "Besmele'deki kelimelerin geçiş sayılarının çarpanlarının toplamı yüz elli ikidir.",
+  19: "Besmele'deki kelimelerin geçiş sayıları on dokuzun bir, yüz kırk iki, üç ve altı katıdır. Bu çarpanların toplamı yüz elli ikidir.",
   20: "Besmele'deki kelimelerin geçiş sayıları, Tanrı'nın dört isminin ebced değerine karşılık gelir.",
   21: "Besmele Sure dokuzda yoktur, ancak Sure yirmi yedinin otuzuncu ayetinde fazladan bir Besmele bulunur. Böylece Kuran'daki Besmele sayısı yüz on dörttür.",
   22: "Besmele'nin eksik olduğu Sure dokuz ile fazladan bulunduğu Sure yirmi yedi arasında on dokuz sure vardır.",
