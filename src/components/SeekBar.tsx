@@ -11,6 +11,7 @@ interface SeekBarProps {
   total: number; // parça sayısı
   done: number;
   tones?: (number | null)[]; // her parçanın rengi, null: hiçbir sayıma ait değil (gri); verilmezse dörtlü döngü
+  picked?: number; // yalnızca bu renk gösterilir, öteki parçalar gridir
   mark?: { after: number; tone: number }; // sayıma katılmayan vurgunun yeri: bu sayımdan hemen sonra, noktayla gösterilir
   labelOf: (part: number) => string;
   onSeek: (part: number, exact?: boolean) => void; // exact: klavyeyle adım adım gidiş
@@ -18,8 +19,9 @@ interface SeekBarProps {
 }
 
 const MIN_PART = 2.6; // px, 1 px'lik aralıkla birlikte
+const PICK_PX = 1.5; // seçilen harfin çubuktaki en ince çizgisi
 
-const SeekBar: React.FC<SeekBarProps> = ({ total, done, tones, mark, labelOf, onSeek, isDark }) => {
+const SeekBar: React.FC<SeekBarProps> = ({ total, done, tones, picked, mark, labelOf, onSeek, isDark }) => {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [aim, setAim] = useState<number | null>(null); // imlecin ya da parmağın gösterdiği parça
@@ -35,17 +37,26 @@ const SeekBar: React.FC<SeekBarProps> = ({ total, done, tones, mark, labelOf, on
   let group = 1;
   while (width && (width / total) * group < MIN_PART) group = group === 1 ? 19 : group + 19;
   const part = (group / total) * 100;
-  const mask = `repeating-linear-gradient(to right, #000 0 calc(${part}% - 1px), transparent calc(${part}% - 1px) ${part}%)`;
+  const mask = picked !== undefined && group > 1 ? undefined : `repeating-linear-gradient(to right, #000 0 calc(${part}% - 1px), transparent calc(${part}% - 1px) ${part}%)`;
 
   // Gruplar da aynı döngüyle boyanır; sabit renkli harflerde grubun ortasındaki sayımın rengi örnek alınır
   const colors = useMemo(() => {
     const stops: string[] = [];
+    if (picked !== undefined && width) {
+      // Seçilen harf grupla değil, gerçek yerinde ince çizgiyle durur; sık geçtiği yer dolu, seyrek geçtiği yer aralıklı görünür
+      const size = Math.max(1, Math.ceil((total * PICK_PX) / width));
+      for (let i = 0; i < total; i += size) {
+        const color = tones?.slice(i, i + size).includes(picked) ? `var(--mushaf-tone-${picked})` : '#9ca3af59';
+        stops.push(`${color} ${((i / total) * 100).toFixed(4)}% ${Math.min(100, ((i + size) / total) * 100).toFixed(4)}%`);
+      }
+      return `linear-gradient(to right, ${stops.join(', ')})`;
+    }
     for (let i = 0; i * group < total; i++) {
       const tone = tones ? tones[Math.min(total - 1, i * group + (group >> 1))] : toneOf(i + 1);
       stops.push(`${tone === null ? '#9ca3af' : `var(--mushaf-tone-${tone})`} ${(i * part).toFixed(4)}% ${Math.min(100, (i + 1) * part).toFixed(4)}%`);
     }
     return `linear-gradient(to right, ${stops.join(', ')})`;
-  }, [total, tones, group, part]);
+  }, [total, tones, picked, width, group, part]);
   const layer = (upTo: number, opacity: string) => (
     <div className={`absolute inset-0 ${opacity}`} style={{ backgroundImage: colors, clipPath: `inset(0 ${100 - (upTo / total) * 100}% 0 0)` }} />
   );

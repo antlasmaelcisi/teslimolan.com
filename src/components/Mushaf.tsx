@@ -2,12 +2,12 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import FlipBook, { FlipBookHandle } from './FlipBook';
 import MushafPage, { Hex, toggleNumbers, useNumbersShown } from './MushafPage';
-import Subtitle, { clearSide, Side, SourcePanel } from './Subtitle';
+import Subtitle, { clearSide, Picker, Side, SourcePanel } from './Subtitle';
 import PlayerBar from './PlayerBar';
 import SeekBar from './SeekBar';
 import AyahTools from './AyahTools';
 import ClaimInfo, { hasInfo } from './ClaimInfo';
-import { beatsOf, CLAIMS, Claim, countClaim, kindOfTerm, kindOfTotal, placeOf, Term, titleOf, toneOf, VerseMarks } from '../lib/claims';
+import { beatsOf, CLAIMS, Claim, countClaim, kindOfTerm, kindOfTotal, onlyTone, placeOf, Term, titleOf, toneOf, VerseMarks } from '../lib/claims';
 import { tick } from '../lib/tick';
 import { narrationOf } from '../lib/narration';
 import { speak, tuneVoice } from '../lib/voice';
@@ -354,12 +354,43 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
     return () => list.removeEventListener('wheel', onWheel);
   }, [quran]);
 
+  // Sayım başlamamışken sayaçtan seçilen harf: kitapta yalnızca o görünür ve 1'den numaralanır. Oynatma başlayınca seçim kalkar
+  const [pick, setPick] = useState<{ claimId: number; tone: number }>();
+  const legend = step === null && !perStep && !result?.per ? result?.legend : undefined;
+  const picked = legend && pick?.claimId === claimId ? pick.tone : undefined;
+  useEffect(() => { if (step !== null) setPick(undefined); }, [step]);
+  // Düğme gibi bir şeye denk gelmeyen her tıklama seçimi kaldırır; sayfayı sürüklemek ya da yazı seçmek tıklama sayılmaz
+  useEffect(() => {
+    if (picked === undefined) return;
+    let from = { x: 0, y: 0 };
+    const onDown = (e: PointerEvent) => { from = { x: e.clientX, y: e.clientY }; };
+    const onClick = (e: MouseEvent) => {
+      if ((e.target as Element).closest('button, a, select, input, label, [role="slider"]')) return;
+      if (Math.hypot(e.clientX - from.x, e.clientY - from.y) > 6) return;
+      setPick(undefined);
+    };
+    document.addEventListener('pointerdown', onDown, true);
+    document.addEventListener('click', onClick, true);
+    return () => {
+      document.removeEventListener('pointerdown', onDown, true);
+      document.removeEventListener('click', onClick, true);
+    };
+  }, [picked]);
+  const togglePick = (tone: number) => {
+    setPick(tone === picked ? undefined : { claimId, tone });
+    if (tone === picked) return;
+    // Açık sayfalarda o harf yoksa kitap en yakınına açılır
+    const pages = result!.units.filter((_, i) => legend!.units[i] === tone).map(u => u.page);
+    if (!pages.some(p => openPages.includes(p))) go(pages.reduce((best, p) => (Math.abs(p - page) < Math.abs(best - page) ? p : best)), claimId);
+  };
+  const only = useMemo(() => (picked !== undefined && result ? onlyTone(result, picked) : undefined), [picked, result]);
+
   // Önceki / sonraki işaretli sayfa; açık olan iki sayfa birlikte atlanır
   const jump = (step: 1 | -1) => {
     if (!result) return;
     const isDouble = (bookRef.current?.clientWidth ?? 0) >= 600;
     const leaf = (p: number) => (isDouble ? Math.ceil(p / 2) : p);
-    const pages = [...result.pages].sort((a, b) => a - b);
+    const pages = [...(only ?? result).pages].sort((a, b) => a - b);
     const next = step > 0 ? pages.find(p => leaf(p) > leaf(page)) : pages.reverse().find(p => leaf(p) < leaf(page));
     if (next) changePage(next);
   };
@@ -376,16 +407,18 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
     return new Map<string, VerseMarks>([[focus.verse, { letters: new Map(own) }]]);
   }, [focus, result]);
 
+  const view = focused ? `${focus!.verse}/${focus!.tone}` : String(picked ?? '');
+
   const renderPage = useCallback(
     (p: number, width: number, height: number) => {
       const span = spans.get(p);
       // Sayım sonraki sayfalara geçse de bu sayfanın numaraları görünür kalır; ancak sayım bitince yanıp sönmeye başlar
       const upTo = focused || !span || reached === Infinity ? Infinity : reached > span.last ? span.last : reached < span.first ? (step === 0 ? -1 : 0) : reached; // sunuş okunurken (-1) hiçbir işaret görünmez
       return quran && result && (
-        <MushafPage quran={quran} page={p} claimId={claimId} width={width} height={height} verses={focused ?? result.verses} suras={result.suras} upTo={upTo} dim={isDim} gap={!!claim.gap} />
+        <MushafPage quran={quran} page={p} claimId={claimId} view={view} width={width} height={height} verses={focused ?? only?.verses ?? result.verses} suras={result.suras} upTo={upTo} dim={isDim} gap={!!claim.gap} />
       );
     },
-    [quran, result, claimId, claim, spans, reached, step === 0, isDim, focused],
+    [quran, result, claimId, claim, spans, reached, step === 0, isDim, focused, only, view],
   );
 
   const muted = isDark ? 'text-gray-400' : 'text-gray-500';
@@ -424,7 +457,10 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
   const playLabel = playing ? 'Durdur' : counting ? 'Devam et' : step === null ? 'Sayımı oynat' : 'Yeniden oynat';
   // Sayım başlamadan sayaçlar sıfırdadır
   const zero = steps[0]?.scene?.tally?.filter(t => typeof t.value === 'number').map(t => ({ ...t, value: 0 }));
-  const scene = lastCounted ? lastCounted.scene : zero?.length ? { tally: zero } : undefined;
+  // Harf seçilince sayaçlar kitapta duran bütün numaraların sayısını gösterir
+  const all = picked === undefined ? undefined : zero?.map(t => ({ ...t, value: legend!.units.filter(tone => tone === t.tone).length }));
+  const scene = lastCounted ? lastCounted.scene : zero?.length ? { tally: all ?? zero } : undefined;
+  const picker: Picker | undefined = legend && { picked, onPick: togglePick };
   const tone = perStep && step ? partTones?.[step - 1] : undefined;
   const lastUnit = steps.at(-1)?.to ?? 0;
   // Adım adım anlatılan maddede her ara sonuç (sum2, quotient3…) ait olduğu sayımın rengindedir.
@@ -530,7 +566,7 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
           place={lastCounted && placeOf(claim, result, lastCounted)}
           badge={!!lastCounted?.to && typeof tone === 'number' && <Hex n={lastCounted.to} tone={tone} size={18} className="shrink-0" />}
           status={steps.length ? undefined : 'Bu maddede sayım yok'}
-          scene={scene && <Subtitle key={claimId} scene={scene} speed={speed} open={perStep && !scene.grand && (scene.totals?.length ?? 0) < lastUnit} inkOf={inkOf} inkOfCount={label => kindInk(kindOfTotal(claim, label))} />}
+          scene={scene && <Subtitle key={claimId} scene={scene} speed={speed} open={perStep && !scene.grand && (scene.totals?.length ?? 0) < lastUnit} inkOf={inkOf} inkOfCount={label => kindInk(kindOfTotal(claim, label))} picker={picker} />}
           playLabel={steps.length || autoNext ? playLabel : 'Bu maddede sayım yok'}
           playing={playing}
           canPlay={steps.length > 0 || autoNext}
@@ -557,7 +593,8 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
               total={parts}
               done={step === null ? 0 : perStep ? step : Math.min(reached, parts)}
               tones={partTones}
-              mark={split && { after: split.to, tone: split.lights! }}
+              picked={picked}
+              mark={picked === undefined && split ? { after: split.to, tone: split.lights! } : undefined}
               labelOf={part => [perStep ? `Adım ${part} / ${parts}` : `${part}. sayım`, steps[stepAt(part) - 1]?.label].filter(Boolean).join(' · ')}
               onSeek={seek}
               isDark={isDark}

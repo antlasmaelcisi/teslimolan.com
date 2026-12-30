@@ -37,6 +37,23 @@ export const clearSide = (side: Side, next: Beat): Side => {
   return ([side, 'bottom', 'top', 'middle'] as Side[]).reduce((best, at) => (cost(at) < cost(best) ? at : best), side);
 };
 
+// Sayım başlamadan sayaçtaki harfe basınca kitapta yalnızca o harf görünür
+export interface Picker { picked?: number; onPick: (tone: number) => void }
+
+// Sayı ve altındaki etiket; seçilebiliyorsa düğmedir. Boyu değişmez, seçim dolgu yapmadan zemin rengiyle belli olur
+const Pickable: React.FC<{ item: { label: string; value: number | string; tone?: number }; picker?: Picker; className: string; children: React.ReactNode }> = ({ item, picker, className, children }) => {
+  const tone = picker && item.tone;
+  const isPicked = tone !== undefined && tone === picker!.picked;
+  const box = `inline-flex flex-col items-center transition-opacity duration-200 ${picker?.picked !== undefined && !isPicked ? 'opacity-35' : ''} ${className}`;
+  if (tone === undefined) return <span className={box}>{children}</span>;
+  const label = isPicked ? 'Hepsini göster' : `Yalnızca ${item.label} göster`;
+  return (
+    <button type="button" aria-pressed={isPicked} aria-label={`${item.label} ${item.value}: ${label}`} title={label} onClick={() => picker!.onPick(tone)} className={`${box} rounded-lg cursor-pointer hover:opacity-100 ${isPicked ? 'bg-gray-500/20' : 'hover:bg-gray-500/10'}`}>
+      {children}
+    </button>
+  );
+};
+
 // Çıkan parçaların yerini hemen boşaltabilmesi için dış öğe ref alır
 const Chip = forwardRef<HTMLSpanElement, { term: Term; seconds: number; ink: string }>(({ term, seconds, ink }, outer) => {
   const ref = useRef<HTMLSpanElement>(null);
@@ -119,20 +136,20 @@ export const SourcePanel: React.FC<{ source: Source; side: Side }> = ({ source, 
 
 // Adımın sayıları: solda o anki işlem ya da sayaç, sağda biriken sonuçlar.
 // open: toplanacak başka sonuçlar da gelecek; inkOf, inkOfCount: sayının ve harf rengi olmayan sayacın renk sınıfı
-const Subtitle: React.FC<{ scene: Scene; speed: number; open: boolean; inkOf: (term: Term) => string; inkOfCount: (label: string) => string }> = ({ scene, speed, open, inkOf, inkOfCount }) => {
+const Subtitle: React.FC<{ scene: Scene; speed: number; open: boolean; inkOf: (term: Term) => string; inkOfCount: (label: string) => string; picker?: Picker }> = ({ scene, speed, open, inkOf, inkOfCount, picker }) => {
   const seconds = useReducedMotion() ? 0 : 0.8 / speed;
   const first = !!scene.tally || !!scene.terms?.length;
   return (
     <div data-subtitle className={`flex ${scene.tally && scene.totals ? '' : 'flex-wrap'} @4xl:flex-nowrap items-start gap-x-4`}>
       {scene.tally && (
-        <dl className="shrink-0 flex gap-x-4">
+        <div className="shrink-0 flex gap-x-4">
           {scene.tally.map(({ label, value, tone }) => (
-            <div key={label} className="flex flex-col-reverse items-center">
-              <dt className="h-3 text-[10px] leading-3 whitespace-nowrap opacity-70">{label}</dt>
-              <dd className={`px-1 leading-7 font-bold tabular-nums ${typeof value === 'string' ? 'text-sm @4xl:text-xl' : 'text-xl'} ${tone === undefined ? inkOfCount(label) : `mushaf-ink mushaf-tone-${tone}`}`}>{value}</dd>
-            </div>
+            <Pickable key={label} item={{ label, value, tone }} picker={picker} className="min-w-8">
+              <span className={`px-1 leading-7 font-bold tabular-nums ${typeof value === 'string' ? 'text-sm @4xl:text-xl' : 'text-xl'} ${tone === undefined ? inkOfCount(label) : `mushaf-ink mushaf-tone-${tone}`}`}>{value}</span>
+              <span className="h-3 text-[10px] leading-3 whitespace-nowrap opacity-70">{label}</span>
+            </Pickable>
           ))}
-        </dl>
+        </div>
       )}
       {/* Dar yerde işlem ve sonuçlar alt alta; işlem boşken de satırı durur ki sonuçlar zıplamasın */}
       {scene.terms && <div className="w-full @4xl:w-auto min-h-10"><Sum terms={scene.terms} op={scene.op} result={scene.result} seconds={seconds} inkOf={inkOf} /></div>}

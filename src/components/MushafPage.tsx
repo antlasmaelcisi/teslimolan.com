@@ -256,6 +256,7 @@ interface MushafPageProps {
   quran: Sura[];
   page: number;
   claimId: number;
+  view: string; // verses yalnızca seçilen harfi ya da tek ayeti içeriyorsa hangisi olduğu; değişince numaralar yeniden dizilir
   width: number;
   height: number;
   verses: Map<string, VerseMarks>;
@@ -266,7 +267,7 @@ interface MushafPageProps {
 }
 
 // Mushafın tek sayfası; seçili maddenin saydığı harf, kelime, ayet ya da sureler parlar
-const MushafPage = ({ quran, page, claimId, width, height, verses: marks, suras, upTo, dim, gap }: MushafPageProps) => {
+const MushafPage = ({ quran, page, claimId, view, width, height, verses: marks, suras, upTo, dim, gap }: MushafPageProps) => {
   const { lines, sections } = useMemo(() => {
     const lines = layoutOf(quran)[page - 1] ?? [];
     const sections: { sura: Sura; starts: boolean; parts: Part[] }[] = [];
@@ -323,7 +324,7 @@ const MushafPage = ({ quran, page, claimId, width, height, verses: marks, suras,
   };
 
   return (
-    <FitPage width={width} height={height} number={page} places={placesOf(sections)} fitKey={`${page}-${claimId}`} upTo={upTo}>
+    <FitPage width={width} height={height} number={page} places={placesOf(sections)} fitKey={`${page}-${claimId}-${view}`} upTo={upTo}>
       {lines.map(renderLine)}
     </FitPage>
   );

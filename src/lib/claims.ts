@@ -313,6 +313,25 @@ class Draft {
   }
 }
 
+// Yalnızca seçilen harfin (ya da kelimenin) işaretleri. Sıra numarası (n) genel kalır, sayım onunla ilerler;
+// altıgende ise harfin kendi içindeki sırası (value) yazar: 1'den kendi toplamına kadar
+export const onlyTone = (r: Result, tone: number) => {
+  let own = 0;
+  const orders = r.legend!.units.map(t => (t === tone ? ++own : own));
+  const keep = (marks?: Map<number, Mark>) => {
+    const kept = Array.from(marks ?? []).filter(([, m]) => m.tone === tone && (m.n ?? m.unit) !== undefined);
+    return kept.length ? new Map(kept.map(([at, m]) => [at, m.n ? { ...m, value: orders[m.n - 1] } : m])) : undefined;
+  };
+  const verses = new Map<string, VerseMarks>();
+  r.verses.forEach((m, key) => {
+    const letters = keep(m.letters);
+    const words = keep(m.words);
+    if (letters || words) verses.set(key, { letters, words });
+  });
+  const pages = new Set(r.units.filter((_, i) => r.legend!.units[i] === tone).map(u => u.page));
+  return { verses, pages: r.pages.filter(p => pages.has(p)) };
+};
+
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 const ayahs = (q: Sura[], sura: number, from = 0, to = Infinity) => q[sura - 1].verses.filter(v => v.ayah >= from && v.ayah <= to);
 // Bütün Kuran'daki sayımlar: yalnızca numaralı ayetler
@@ -730,7 +749,7 @@ export const CLAIMS: Claim[] = [
   { id: 16, text: "Besmele'nin ikinci kelimesi “Allah”, Kuran'da 2698 kez geçer.", expected: 2698, unit: 'geçiş', note: 'Sure başlarındaki numarasız Besmeleler ve “اللهم” (5 yerde) sayılmaz. 9:128-129 bu mushafta yer almaz.', count: name('allah') },
   { id: 17, text: "Besmele'nin üçüncü kelimesi “Rahman”, Kuran'da 57 kez geçer.", expected: 57, unit: 'geçiş', note: 'Sure başlarındaki numarasız Besmeleler sayılmaz. 9:128-129 bu mushafta yer almaz.', count: name('rahman') },
   { id: 18, text: "Besmele'nin dördüncü kelimesi “Rahim”, Kuran'da 114 kez geçer.", expected: 114, unit: 'geçiş', note: 'Sure başlarındaki numarasız Besmeleler sayılmaz. 9:128-129 bu mushafta yer almaz.', count: name('rahim') },
-  { id: 19, text: "Besmele'deki kelimelerin geçiş sayılarının çarpım faktörlerinin toplamı (1 + 142 + 3 + 6) 152'dir.", expected: 152, unit: 'toplam', story: addFactors,
+  { id: 19, text: "Besmele'deki kelimelerin geçiş sayılarının çarpanlarının toplamı (1 + 142 + 3 + 6) 152'dir.", expected: 152, unit: 'toplam', story: addFactors,
     count: q => { const d = basmalaWords(q); const t = basmalaCounts(q); d.show(ayahs(q, 1, 1, 1)[0], t); Object.values(NAMES).forEach((n, i) => d.row(n.label, `${t[i]} ÷ 19 = ${factorOf(t[i])}`)); d.total = +t.reduce((a, b) => a + b / 19, 0).toFixed(2); return d; } },
   { id: 20, finding: 'Besmele\'deki dört kelimenin geçiş sayıları, Tanrı\'nın dört isminin ebced değerlerine denktir.', text: "Besmele'deki kelimelerin geçiş sayıları (19, 2698, 57, 114), Tanrı'nın dört isminin ebced değerine karşılık gelir.", expected: 2888, unit: 'ebced toplamı', story: matchNames,
     note: '“Yalnızca bu dört isim” ifadesi, isimlerin tam listesi mushaf metninde bulunmadığı için burada denetlenmez.',
@@ -833,7 +852,7 @@ const TITLES: Record<number, string> = {
   1: '1:1 · harf', 2: "Kuran · sure", 3: '96:1-5 · kelime', 4: '96:1-5 · harf', 5: 'Sure 96 · ayet',
   6: 'Sure 96 → 114 · sure', 7: 'Sure 96 · harf', 8: 'Sure 110 · kelime', 9: '110:1 · harf', 10: '68:1-9 · kelime', 11: '73:1-10 · kelime',
   12: '74:30 · on dokuz sayısı', 13: '74:30 → 1:1 · harf', 14: 'Kuran · “İsm”', 15: 'Kuran · “Bsm”', 16: 'Kuran · “Allah”', 17: 'Kuran · “Rahman”', 18: 'Kuran · “Rahim”',
-  19: 'Besmele · çarpım faktörleri', 20: 'Besmele · ebced değeri', 21: 'Kuran · sure ve Besmele', 22: 'Sure 9 → 27 · sure', 23: 'Sure 50 · Kaf', 24: 'Sure 42 · Kaf',
+  19: 'Besmele · çarpanlar', 20: 'Besmele · ebced değeri', 21: 'Kuran · sure ve Besmele', 22: 'Sure 9 → 27 · sure', 23: 'Sure 50 · Kaf', 24: 'Sure 42 · Kaf',
   25: 'Sure 42, 50 · Kaf', 26: '50:1 · “Mecid”', 27: "Kuran · Lut'un halkı", 28: 'Sure 68 · Nun', 29: 'Sure 7, 19, 38 · Sad', 30: 'Sure 36 · Ya, Sin',
   31: 'Sure 40-46 · Ha, Mim', 32: 'Sure 40-46 · Ha, Mim', 33: 'Sure 41-43 · Ha, Mim', 34: 'Sure 40, 44-46 · Ha, Mim', 35: 'Sure 42 · Ayn, Sin, Kaf',
   36: 'Sure 19 · Kef, He, Ya, Ayn, Sad', 37: 'Sure 19-20, 26-28 · He, Ta, Sin, Mim', 51: 'Kuran · Kuranî Başlangıçlar',
