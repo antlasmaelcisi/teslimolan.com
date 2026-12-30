@@ -284,7 +284,7 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
   // Adım parçaları, anlattıkları sayımın kitaptaki rengindedir; sunuş ve hepsini toplayan son adımlar gridir
   const partTones = useMemo(() => {
     if (!perStep) return result?.tones;
-    const sum = steps.findIndex(s => s.scene?.grand);
+    const sum = steps.findIndex(s => s.scene?.grand || s.cue === 'pairs');
     const sumPlace = steps[sum]?.scene?.place;
     const last = steps[steps.length - 1].to;
     return steps.map((s, i) => (s.lights !== undefined ? s.lights : !s.to || (sum >= 0 && s.to === last && (i >= sum || s.scene?.place === sumPlace)) ? null : result!.tones?.[s.to - 1] ?? toneOf(s.to)));

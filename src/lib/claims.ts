@@ -626,13 +626,12 @@ const spellMajid = (r: Result, q: Sura[]): Beat[] => {
   return beats;
 };
 
-// Madde 20: kelimenin geçiş sayısı sayfadan, ismin ebced değeri panelden gelir; ikisi eşleşir
+// Madde 20: kelimenin geçiş sayısı sayfadan, ismin ebced değeri panelden gelir; ikisi eşleşir. Kitaptaki gibi dört sayı toplanmaz
 const DIVINE_NAMES: [string, string][] = [['Vahid', 'واحد'], ['Zül Fadl El-Azim', 'ذوالفضل العظيم'], ['Mecid', 'مجيد'], ['Cami', 'جامع']];
 const matchNames = (r: Result, q: Sura[]): Beat[] => {
   const beats: Beat[] = [];
-  const totals: Term[] = [];
   const v = r.units[0] as Verse;
-  const add = (to: number, ms: number, scene: Scene) => beats.push({ to, page: v.page, ms, label: labelOf(v, q), scene: { terms: [], totals: [...totals], ...scene } });
+  const add = (to: number, ms: number, scene: Scene) => beats.push({ to, page: v.page, ms, label: labelOf(v, q), scene: { terms: [], ...scene } });
   const counts = basmalaCounts(q);
   Object.values(NAMES).forEach(({ label }, i) => {
     const n = i + 1;
@@ -645,14 +644,10 @@ const matchNames = (r: Result, q: Sura[]): Beat[] => {
     add(n, 900, { place: label, terms: [times] });
     add(n, 1500, { place: name, terms: [times], source });
     add(n, 1500, { place: name, terms: [times], result: sum, op: counts[i] === value ? '=' : '≠', source });
-    totals.push({ id: sum.id, value, label: name });
-    add(n, 1800, { place: name });
+    add(n, 1800, { place: name, terms: [times], result: { ...sum, from: undefined, times: nineteen(value) }, op: counts[i] === value ? '=' : '≠' });
   });
-  const n = counts.length;
-  const grand: Term = { id: 'grand', value: r.total, label: 'toplam' };
-  const total: Term = { ...grand, times: nineteen(r.total) };
-  add(n, 1400, { grand });
-  add(n, 1800, { terms: undefined, totals: [], grand: total });
+  add(counts.length, 1800, { terms: undefined, tally: DIVINE_NAMES.map(([label, arabic]) => ({ label, value: abjad(arabic) })) });
+  beats[beats.length - 1].cue = 'pairs';
   return beats;
 };
 
