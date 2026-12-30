@@ -89,6 +89,8 @@ const Sum = ({ terms, op = '+', result, open, seconds, inkOf }: { terms: Term[];
       {open && terms.length > 0 && <Sign key="open" seconds={seconds}>{op} ?</Sign>}
       {result && terms.length > 0 && <Sign key="=" seconds={seconds}>{terms.length === 1 ? op : '='}</Sign>}
       {result && <Chip key={result.id} term={result} seconds={seconds} ink={inkOf(result)} />}
+      {result?.times && <Sign key="times=" seconds={seconds}>=</Sign>}
+      {result?.times && <motion.span key="times" layout initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: seconds ? 0.2 : 0 }} className="px-1 text-xl leading-7 font-bold whitespace-nowrap tabular-nums mushaf-kind mushaf-kind-kat">{result.times}</motion.span>}
     </AnimatePresence>
   </div>
 );
@@ -136,7 +138,6 @@ const Subtitle: React.FC<{ scene: Scene; speed: number; open: boolean; inkOf: (t
       {scene.terms && <div className="w-full @4xl:w-auto min-h-10"><Sum terms={scene.terms} op={scene.op} result={scene.result} seconds={seconds} inkOf={inkOf} /></div>}
       {scene.totals && (
         <div className={`w-full @4xl:w-auto flex items-start gap-x-2 ${first && scene.totals.length ? '@4xl:border-l @4xl:border-gray-500/30 @4xl:pl-4' : ''}`}>
-          {open && scene.totals.length > 0 && <span className="hidden @sm:inline text-xs leading-7 opacity-70">Toplanacak</span>}
           <Sum terms={scene.totals} result={scene.grand} open={open} seconds={seconds} inkOf={inkOf} />
         </div>
       )}

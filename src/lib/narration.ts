@@ -124,7 +124,7 @@ const SCRIPTS: Record<number, Script> = {
     16: 'Geçiş sayısı, yüz on dört.',
     17: 'Bölü on dokuz.',
     18: 'Altı.',
-    21: 'Çarpanların toplamı, yüz elli iki.',
+    21: 'Çarpım faktörlerinin toplamı, yüz elli iki.',
     [-1]: 'On dokuzun tam sekiz katı.',
   },
   20: {
@@ -237,7 +237,7 @@ const BLOG: Record<number, string> = {
   33: 'Sure kırk iki ile onu çevreleyen surelerde, yani Sure kırk bir, kırk iki ve kırk üçte, Ha ve Mim harflerinin toplam geçişi bin kırk beştir.',
   34: 'Kalan dört Ha Mim suresinde, yani Sure kırk, kırk dört, kırk beş ve kırk altıda, Ha ve Mim harflerinin toplam geçişi bin yüz ikidir.',
   35: 'Sure kırk ikinin başındaki Ayn Sin Kaf harflerinin bu suredeki toplam geçişi iki yüz dokuzdur.',
-  36: 'Sure on dokuz, yani Meryem suresi, Kef He Ya Ayn Sad harfleriyle başlar. Bu beş harfin suredeki toplam geçişi yedi yüz doksan sekizdir.',
+  36: 'Sure on dokuz, Kef He Ya Ayn Sad harfleriyle başlar. Bu beş harfin suredeki toplam geçişi yedi yüz doksan sekizdir.',
   37: 'He, Ta He, Ta Sin ve Ta Sin Mim başlangıçları Sure on dokuz, yirmi, yirmi altı, yirmi yedi ve yirmi sekizde iç içe geçmiş bir yapı oluşturur. Bu harflerin beş suredeki toplam geçişi bin yedi yüz altmış yedidir.',
   51: 'On dört farklı Arapça harf, Kuranî Başlangıçların on dört farklı setini oluşturur ve yirmi dokuz surenin başında yer alır. Bu üç sayının toplamı elli yedidir.',
   52: 'Kuran, Kuranî Başlangıçları kitabın mucizesi olarak tanımlar. Bunlar bu kitabın mucizeleridir ifadesi yalnızca başlangıçlarla birlikte geçer.',

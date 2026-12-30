@@ -49,13 +49,13 @@ export interface Table {
   diffs: Diff[]; // farklı çıkan her ayet ve harf
 }
 // Oynatırken gösterilen altyazı. Üst satırda o anki işlem (terms = result, işareti op ya da +), alt satırda
-// biriken toplamlar (totals = grand) durur; tally yan yana ilerleyen sayaçlardır; "from" rakamın sayfada geldiği yerdir.
-export interface Term { id: string; value: number | string; label?: string; tone?: number; from?: { part: 'sura' | 'ayah' | 'word'; verse: string; n?: number } | { part: 'source'; key: string } }
+// biriken toplamlar (totals = grand) durur, sonuç 19'un katıyla biter (times: "= 19 × 6"); tally yan yana ilerleyen sayaçlardır; "from" rakamın sayfada geldiği yerdir.
+export interface Term { id: string; value: number | string; label?: string; times?: string; tone?: number; from?: { part: 'sura' | 'ayah' | 'word'; verse: string; n?: number } | { part: 'source'; key: string } }
 // Mushafta yazmayan bilginin (ebced) altyazının üstündeki ayrı paneli; rakamlar buradan da uçar.
 // key, Term.from'daki key ile eşleşir; total harflerin toplamıdır.
 export interface Source { title: string; cells: { key: string; char: string; value: number; lit: boolean }[]; total?: number }
-// focus: sayfada yalnızca bu ayetin bu harfi renkli kalır; heading: sayaç şeridinde neyin, nerede sayıldığı
-export interface Scene { text: string; terms?: Term[]; op?: string; result?: Term; totals?: Term[]; grand?: Term; tally?: { label: string; value: number | string; tone?: number }[]; source?: Source; focus?: { verse: string; tone: number }; heading?: string }
+// focus: sayfada yalnızca bu ayetin bu harfi renkli kalır; place: o an sayılanın yeri (seri sayımda ayetten bulunur, bkz. placeOf)
+export interface Scene { place?: string; terms?: Term[]; op?: string; result?: Term; totals?: Term[]; grand?: Term; tally?: { label: string; value: number | string; tone?: number }[]; source?: Source; focus?: { verse: string; tone: number } }
 
 // Oynatmanın bir adımı: "to" numarasına kadar olan birimler, önceki adımdan "ms" sonra sayılır
 export interface Beat {
@@ -430,7 +430,7 @@ const partial = (id: number, sura: number, keys: string, expected: number): Clai
       d.compare(verses, RESAD[sura].split(' ').map(row => row.split(',').map(Number)));
       return d;
     },
-    story: (r, q) => withDiffs(r, q, `Sure ${sura} · ${set.join(', ')}`),
+    story: (r, q) => withDiffs(r, q),
   };
 };
 
@@ -445,80 +445,78 @@ const labelOf = (u: Verse | Sura, quran: Sura[]) => {
 // Seri sayımın bir yerinde durup anlatılan an; sayı ilerlemez
 const pause = (beat: Beat, cue: string, scene: Partial<Scene>, label = beat.label): Beat => ({ ...beat, cue, hold: 3000, label, scene: { ...beat.scene!, ...scene } });
 // Sayının başka bir sayımla aynı olduğunu gösteren son sahne: "57 = 57"
-const equal = (last: Beat, text: string, terms: Term[]): Beat => ({
+const equal = (last: Beat, terms: Term[]): Beat => ({
   ...last, ms: 1800, turn: undefined, cue: 'equal',
-  scene: { text, terms: terms.slice(0, -1), op: terms.every(t => t.value === terms[0].value) ? '=' : '≠', result: terms[terms.length - 1] },
+  scene: { terms: terms.slice(0, -1), op: terms.every(t => t.value === terms[0].value) ? '=' : '≠', result: terms[terms.length - 1] },
 });
 const kafs = (q: Sura[], sura: number) => initials([sura], 'Q')(q).total;
 
 // Madde 24: Sure 42'deki sayım bitince Sure 50'dekiyle yan yana gelir
 const sameKafs = (r: Result, q: Sura[]): Beat[] => {
-  const beats = countBeats(r, q, TITLES[24], 'harf');
+  const beats = countBeats(r, q, 'harf');
   const last = beats[beats.length - 1];
-  return [...beats, closing(r, last, TITLES[24]), equal(last, 'Kaf · iki surede aynı sayı', [
+  return [...beats, closing(r, last, 'harf'), equal(last, [
     { id: 'grand', value: r.total, label: 'Sure 42' }, { id: 'letters', value: kafs(q, 50), label: 'Sure 50' }])];
 };
 
 // Surelerin grup grup sayıldığı maddeler (25, 32): grup bitince toplamı söylenir ve sonuna kadar altyazıda durur.
 // lastSura: ilk grubun son suresi
-const byGroup = (r: Result, q: Sura[], title: string, unit: string, lastSura: number): Beat[] => {
-  const beats = countBeats(r, q, title, unit);
+const byGroup = (r: Result, q: Sura[], unit: string, lastSura: number): Beat[] => {
+  const beats = countBeats(r, q, unit);
   const units = r.units as Verse[];
   const at = units.findIndex(v => v.sura > lastSura);
   const first: Term = { id: 'row0', value: parseInt(r.rows[0].value, 10), label: r.rows[0].label };
   const last = beats[beats.length - 1];
-  const [rows, sum] = sumRows(r, last, title);
+  const [rows, sum] = sumRows(r, last);
   return [
     ...beats.slice(0, at),
-    pause(beats[at - 1], 'group', { text: r.rows[0].label, totals: [first] }),
+    pause(beats[at - 1], 'group', { totals: [first] }),
     ...beats.slice(at).map(b => ({ ...b, scene: { ...b.scene!, totals: [first] } })),
     { ...rows, cue: 'groups' }, sum,
   ];
 };
 const kafsAndSuras = (r: Result, q: Sura[]): Beat[] => {
-  const beats = byGroup(r, q, TITLES[25], 'harf', 42);
-  return [...beats, equal(beats[beats.length - 1], 'Kaf sayısı · sure sayısı', [
+  const beats = byGroup(r, q, 'harf', 42);
+  return [...beats, equal(beats[beats.length - 1], [
     { id: 'grand', value: r.total, label: 'Kaf' }, { id: 'suras', value: q.length, label: "Kuran'daki sure" }])];
 };
 // Madde 32: Sure 42'nin Ha-Mim'inden sonra gelen Ayn-Sin-Kaf'ta durulur; yedi sureyi iki gruba o ayırır
 const splitByAynSinKaf = (r: Result, q: Sura[]): Beat[] => {
-  const beats = byGroup(r, q, TITLES[32], 'harf', 42);
+  const beats = byGroup(r, q, 'harf', 42);
   const at = (r.units as Verse[]).findIndex(v => v.sura === 42 && v.ayah > 1);
   const v = ayahs(q, 42, 2, 2)[0];
-  return [...beats.slice(0, at), pause({ ...beats[at - 1], page: v.page, lights: 2 }, 'split', { text: '42:2 · yedi sureyi ikiye ayıran harfler', tally: [...beats[at - 1].scene!.tally!, { label: 'Ayn-Sin-Kaf', value: skeleton(v.text), tone: 2 }] }, labelOf(v, q)), ...beats.slice(at)];
+  return [...beats.slice(0, at), pause({ ...beats[at - 1], page: v.page, lights: 2 }, 'split', { tally: [...beats[at - 1].scene!.tally!, { label: 'Ayn-Sin-Kaf', value: skeleton(v.text), tone: 2 }] }, labelOf(v, q)), ...beats.slice(at)];
 };
 // Madde 27: sayım, Kavm yerine İhvan denen tek ayette durur; sonda bunun etkilediği sayı, Sure 50'deki Kaf görünür
 const onlyIkhwan = (r: Result, q: Sura[]): Beat[] => {
-  const beats = countBeats(r, q, TITLES[27]);
+  const beats = countBeats(r, q);
   const at = r.legend!.units.indexOf(1);
-  beats[at] = pause(beats[at], 'ihvan', { text: `${verseKey(r.units[at] as Verse)} · Kavm yerine İhvan` });
-  const last = closing(r, beats[beats.length - 1], TITLES[27]);
+  beats[at] = pause(beats[at], 'ihvan', {});
+  const last = closing(r, beats[beats.length - 1]);
   const kaf = kafs(q, 50);
-  return [...beats, last, { ...last, ms: 1800, scene: { text: 'Sure 50 · Kaf sayısı', totals: [], grand: { id: 'letters', value: kaf, label: nineteen(kaf) } } }];
+  return [...beats, last, { ...last, ms: 1800, scene: { totals: [], grand: { id: 'letters', value: kaf, label: 'Sure 50 · Kaf', times: nineteen(kaf) } } }];
 };
 
 // 74:30'daki "on dokuz" sayım gibi yanar (12, 13)
 const lightNineteen = (q: Sura[]): Beat => {
   const v = ayahs(q, 74, 30, 30)[0];
-  return { to: 0, page: v.page, ms: 0, hold: 3000, lights: 0, label: labelOf(v, q), scene: { text: '74:30 · on dokuz sayısı' } };
+  return { to: 0, page: v.page, ms: 0, hold: 3000, lights: 0, label: labelOf(v, q), scene: {} };
 };
 
 // Madde 13: önce 74:30'daki sayı yanar, aynı sayfada Besmele'nin onu takip ettiği söylenir; sonra Besmele'nin 19 harfi sayılır
 const nineteenThenBasmala = (r: Result, q: Sura[]): Beat[] => {
-  const first = lightNineteen(q);
-  const scene = { text: '1:1 · 19 harfli Besmele' };
-  const letters = countBeats(r, q).map((beat, i) => ({ ...beat, ms: i ? beat.ms : 1500, scene: { ...scene, tally: [{ label: 'harf', value: beat.to }] } }));
+  const first: Beat = { ...lightNineteen(q), scene: { place: 'Sure 74, ayet 30' } };
+  const letters = countBeats(r, q).map((beat, i) => ({ ...beat, ms: i ? beat.ms : 1500, scene: { tally: [{ label: 'harf', value: beat.to }] } }));
   const last = letters[letters.length - 1];
   return [
     first,
-    { ...first, ms: 600, lights: undefined, scene },
+    { ...first, ms: 600, lights: undefined },
     ...letters,
-    { ...last, ms: 1200, scene: { ...scene, totals: [], grand: { id: 'grand', value: r.total, label: nineteen(r.total), from: { part: 'word', verse: '', n: r.units.length } } } },
+    closing(r, last, 'harf'),
   ];
 };
 
-const multipleOf19 = (n: number) => (n % 19 ? 'Toplam' : "Toplam · 19'un katı");
-// Sonucun altındaki etiket: "19 × 6"
+// Sonucun ardından gelen "= 19 × 6"
 export const nineteen = (n: number) => (n % 19 ? undefined : `19 × ${n / 19}`);
 
 // Madde 15: her geçişin sure ve ayet numarası toplanır, sonunda geçiş sayısı eklenir
@@ -529,24 +527,25 @@ const addNumbers = (r: Result, q: Sura[]): Beat[] => {
   const add = (v: Verse, to: number, ms: number, scene: Scene) => beats.push({ to, page: v.page, ms, label: labelOf(v, q), scene: { terms: [], totals: [...totals], ...scene } });
   verses.forEach((v, i) => {
     const n = i + 1;
-    const text = `${n}. geçiş: Sure ${v.sura}, ayet ${v.ayah}`;
+    const place = `Sure ${v.sura}, ayet ${v.ayah}`;
     const sura: Term = { id: `sura${n}`, value: v.sura, label: 'sure', from: { part: 'sura', verse: verseKey(v) } };
     const ayah: Term = { id: `ayah${n}`, value: v.ayah, label: 'ayet', from: { part: 'ayah', verse: verseKey(v) } };
     const sum: Term = { id: `sum${n}`, value: v.sura + v.ayah, label: `${v.sura}:${v.ayah}` };
-    add(v, n, 500, { text });
-    add(v, n, 1100, { text, terms: [sura] });
-    add(v, n, 1100, { text, terms: [sura, ayah] });
-    add(v, n, 1200, { text, terms: [sura, ayah], result: sum });
+    add(v, n, 500, { place });
+    add(v, n, 1100, { place, terms: [sura] });
+    add(v, n, 1100, { place, terms: [sura, ayah] });
+    add(v, n, 1200, { place, terms: [sura, ayah], result: sum });
     totals.push(sum);
-    add(v, n, 1400, { text });
+    add(v, n, 1400, { place });
   });
   const end = verses[verses.length - 1];
   const n = verses.length;
-  const grand: Term = { id: 'grand', value: r.total, label: nineteen(r.total) };
+  const grand: Term = { id: 'grand', value: r.total, label: 'toplam' };
+  const total: Term = { ...grand, times: nineteen(r.total) };
   totals.push({ id: 'times', value: n, label: 'geçiş', from: { part: 'word', verse: verseKey(end), n } });
-  add(end, n, 1400, { text: 'Geçiş sayısı' });
-  add(end, n, 1600, { text: 'Bunların toplamı', grand });
-  add(end, n, 1800, { text: multipleOf19(r.total), terms: undefined, totals: [], grand });
+  add(end, n, 1400, {});
+  add(end, n, 1600, { grand });
+  add(end, n, 1800, { terms: undefined, totals: [], grand: total });
   return beats;
 };
 
@@ -559,22 +558,23 @@ const addFactors = (r: Result, q: Sura[]): Beat[] => {
   const counts = basmalaCounts(q);
   Object.values(NAMES).forEach(({ label }, i) => {
     const n = i + 1;
-    const text = `“${label}” · Kuran'da ${counts[i]} geçiş`;
+    const place = label;
     const times: Term = { id: `times${n}`, value: counts[i], label: 'geçiş', from: { part: 'word', verse: verseKey(v), n } };
     const by: Term = { id: `by${n}`, value: 19 };
     const quotient: Term = { id: `quotient${n}`, value: factorOf(counts[i]), label };
-    add(n, 800, { text });
-    add(n, 900, { text, terms: [times] });
-    add(n, 1200, { text, terms: [times, by] });
-    add(n, 900, { text, terms: [times, by], result: quotient });
+    add(n, 800, { place });
+    add(n, 900, { place, terms: [times] });
+    add(n, 1200, { place, terms: [times, by] });
+    add(n, 900, { place, terms: [times, by], result: quotient });
     totals.push(quotient);
-    add(n, 1400, { text });
+    add(n, 1400, { place });
   });
   const n = counts.length;
-  const grand: Term = { id: 'grand', value: r.total, label: nineteen(r.total) };
-  add(n, 1400, { text: 'Çarpım faktörleri · toplam' });
-  add(n, 1200, { text: 'Çarpım faktörleri · toplam', grand });
-  add(n, 1800, { text: multipleOf19(r.total), terms: undefined, totals: [], grand });
+  const grand: Term = { id: 'grand', value: r.total, label: 'toplam' };
+  const total: Term = { ...grand, times: nineteen(r.total) };
+  add(n, 1400, {});
+  add(n, 1200, { grand });
+  add(n, 1800, { terms: undefined, totals: [], grand: total });
   return beats;
 };
 
@@ -585,24 +585,24 @@ const spellMajid = (r: Result, q: Sura[]): Beat[] => {
   const totals: Term[] = [];
   const v = r.units[0] as Verse;
   const add = (to: number, ms: number, scene: Scene) => beats.push({ to, page: v.page, ms, label: labelOf(v, q), scene: { totals: [...totals], ...scene } });
-  add(0, 0, { text: '50:1 · “Mecid” (Şanlı)' });
+  add(0, 0, {});
   const table = (n: number): Source => ({
     title: 'Ebced tablosu: harflerin ebced değeri',
     cells: Object.entries(ABJAD).map(([char, value]) => ({ key: char, char, value, lit: MAJID.slice(0, n).some(([c]) => c === char) })),
   });
   MAJID.forEach(([char, label], i) => {
     const n = i + 1;
-    const text = `${label} · ebced değeri ${ABJAD[char]}`;
     totals.push({ id: `letter${n}`, value: char, label, from: { part: 'word', verse: verseKey(v), n } });
-    add(n, i ? 1200 : 2800, { text: '“Mecid” kelimesinin harfleri', source: table(i) });
+    add(n, i ? 1200 : 2800, { place: label, source: table(i) });
     totals[i] = { id: `value${n}`, value: ABJAD[char], label, from: { part: 'source', key: char } };
-    add(n, 1100, { text, source: table(n) });
+    add(n, 1100, { place: label, source: table(n) });
   });
   const n = MAJID.length;
-  const grand: Term = { id: 'grand', value: r.total, label: nineteen(r.total) };
-  add(n, 1400, { text: '“Mecid” · ebced değeri', source: table(n), grand });
-  add(n, 2000, { text: multipleOf19(r.total), totals: [], grand });
-  beats.push(equal(beats[beats.length - 1], '“Mecid” · iki suredeki Kaf sayısı', [
+  const grand: Term = { id: 'grand', value: r.total, label: 'toplam' };
+  const total: Term = { ...grand, times: nineteen(r.total) };
+  add(n, 1400, { source: table(n), grand });
+  add(n, 2000, { totals: [], grand: total });
+  beats.push(equal(beats[beats.length - 1], [
     { id: 'abjad', value: r.total, label: 'ebced' }, ...[50, 42].map(sura => ({ id: `letters${sura}`, value: kafs(q, sura), label: `Sure ${sura} · Kaf` }))]));
   return beats;
 };
@@ -621,20 +621,19 @@ const matchNames = (r: Result, q: Sura[]): Beat[] => {
     const value = abjad(arabic);
     const source: Source = { title: `Tanrı'nın ismi: ${name}`, cells: Array.from(lettersOnly(arabic).replace(/ /g, '')).map((char, c) => ({ key: String(c), char, value: ABJAD[char], lit: true })), total: value };
     const times: Term = { id: `times${n}`, value: counts[i], label: 'geçiş', from: { part: 'word', verse: verseKey(v), n } };
-    const text = `“${label}” · Kuran'da ${counts[i]} geçiş`;
-    const match = `“${name}” · ebced değeri ${value}`;
     const sum: Term = { id: `abjad${n}`, value, label: 'ebced', from: { part: 'source', key: 'total' } };
-    add(n, 800, { text });
-    add(n, 900, { text, terms: [times] });
-    add(n, 1500, { text: match, terms: [times], source });
-    add(n, 1500, { text: match, terms: [times], result: sum, op: counts[i] === value ? '=' : '≠', source });
+    add(n, 800, { place: label });
+    add(n, 900, { place: label, terms: [times] });
+    add(n, 1500, { place: name, terms: [times], source });
+    add(n, 1500, { place: name, terms: [times], result: sum, op: counts[i] === value ? '=' : '≠', source });
     totals.push({ id: sum.id, value, label: name });
-    add(n, 1800, { text: match });
+    add(n, 1800, { place: name });
   });
   const n = counts.length;
-  const grand: Term = { id: 'grand', value: r.total, label: nineteen(r.total) };
-  add(n, 1400, { text: 'Dört ismin ebced değerleri · toplam', grand });
-  add(n, 1800, { text: multipleOf19(r.total), terms: undefined, totals: [], grand });
+  const grand: Term = { id: 'grand', value: r.total, label: 'toplam' };
+  const total: Term = { ...grand, times: nineteen(r.total) };
+  add(n, 1400, { grand });
+  add(n, 1800, { terms: undefined, totals: [], grand: total });
   return beats;
 };
 
@@ -653,29 +652,28 @@ const afterInitials = (r: Result, q: Sura[]): Beat[] => {
     const [set, v] = [units[i], units[i + 1]];
     const arabic = skeleton(set.text.split(' ')[0]);
     const tally = [{ label: 'Başlangıç Seti', value: `${SET_NAMES[arabic] ?? ''} (${arabic})`, tone: 1 }];
-    beats.push({ to: i + 1, page: set.page, ms: 1200, label: labelOf(set, q), scene: { text: `${verseKey(set)} · Başlangıç Seti`, tally, totals: [...totals] } });
+    beats.push({ to: i + 1, page: set.page, ms: 1200, label: labelOf(set, q), scene: { place: `Sure ${set.sura}, ayet ${set.ayah}`, tally, totals: [...totals] } });
     totals.push({ id: `p${i}`, value: 1, label: verseKey(v), tone: 0, from: { part: 'word', verse: verseKey(v), n: i + 2 } });
-    const where = v.ayah === set.ayah ? 'aynı ayette, hemen ardından' : 'bir sonraki ayette';
-    beats.push({ to: i + 2, page: v.page, ms: 1600, label: labelOf(v, q), scene: { text: `${verseKey(v)} · ${where}`, tally, totals: [...totals] } });
+    beats.push({ to: i + 2, page: v.page, ms: 1600, label: labelOf(v, q), scene: { place: `Sure ${v.sura}, ayet ${v.ayah}`, tally, totals: [...totals] } });
   }
   const last = beats[beats.length - 1];
-  beats.push({ ...last, ms: 1400, scene: { text: '“Bunlar bu kitabın mucizeleridir” · Başlangıç Setinin ardından', totals: [...totals], grand: { id: 'grand', value: r.total, label: nineteen(r.total) } } });
+  beats.push({ ...last, ms: 1400, scene: { totals: [...totals], grand: { id: 'grand', value: r.total, label: 'toplam' } } });
   return beats;
 };
 
 // Madde 21: sure ve Besmele sayaçları yan yana ilerler; Sure 9'da Besmele geride kalır, 27:30'da yetişir
 const missingAndExtra = (r: Result, q: Sura[]): Beat[] => {
   const beats: Beat[] = [];
-  const add = (v: Verse, to: number, text: string, hold?: number, suras = v.sura) =>
-    beats.push({ to, page: v.page, ms: COUNT_MS, turn: COUNT_MS, hold, label: labelOf(v, q), scene: { text, tally: [{ label: 'sure', value: suras }, { label: 'Besmele', value: to }] } });
+  const add = (v: Verse, to: number, place: string, hold?: number, suras = v.sura) =>
+    beats.push({ to, page: v.page, ms: COUNT_MS, turn: COUNT_MS, hold, label: labelOf(v, q), scene: { place, tally: [{ label: 'sure', value: suras }, { label: 'Besmele', value: to }] } });
   const verses = r.units as Verse[];
   const extra = verses.findIndex(v => v.ayah > 1);
   verses.forEach((v, i) => {
-    if (v.sura === 10) add(ayahs(q, 9, 1, 1)[0], i, 'Sure 9 · Besmele yok', 4000);
-    if (i === extra) add(v, i + 1, '27:30 · fazladan Besmele', 4000);
-    else add(v, i + 1, v.sura < 9 || i > extra ? 'Sure başları · her surede bir Besmele' : 'Besmele · sure sayısının bir eksiği');
+    if (v.sura === 10) add(ayahs(q, 9, 1, 1)[0], i, 'Sure 9', 4000);
+    if (i === extra) add(v, i + 1, 'Sure 27, ayet 30', 4000);
+    else add(v, i + 1, `Sure ${v.sura}`);
   });
-  beats.push({ ...beats[beats.length - 1], ms: 600, turn: undefined, scene: { text: `${q.length} sure · ${verses.length} Besmele`, grand: { id: 'grand', value: verses.length, label: nineteen(verses.length) }, tally: [{ label: 'sure', value: q.length }, { label: 'Besmele', value: verses.length }] } });
+  beats.push({ ...beats[beats.length - 1], ms: 600, turn: undefined, scene: { tally: [{ label: 'sure', value: q.length }], totals: [], grand: { id: 'grand', value: verses.length, label: 'Besmele', times: nineteen(verses.length) } } });
   return beats;
 };
 
@@ -684,12 +682,12 @@ const fromMissingToExtra = (r: Result, q: Sura[]): Beat[] => {
   const suras = r.units as Sura[];
   const tally = (value: number) => [{ label: 'sure', value }];
   const beats: Beat[] = suras.map((s, i) => ({
-    to: i + 1, page: s.page, ms: COUNT_MS, turn: COUNT_MS, hold: i ? undefined : 3500, label: labelOf(s, q),
-    scene: { text: i ? 'Sure 9 → 27:30 · sure' : 'Sure 9 · Besmele yok', tally: tally(i + 1) },
+    to: i + 1, page: s.page, ms: COUNT_MS, turn: COUNT_MS, label: labelOf(s, q),
+    scene: { tally: tally(i + 1) },
   }));
   const v = extraBasmala(q);
-  const extra: Beat = { to: suras.length, page: v.page, ms: 1500, label: labelOf(v, q), lights: 0, scene: { text: '27:30 · fazladan Besmele', tally: tally(suras.length) } };
-  beats.push(extra, { ...extra, lights: undefined, scene: { text: '27:30 · fazladan Besmele', grand: { id: 'grand', value: suras.length, label: nineteen(suras.length) }, tally: tally(suras.length) } });
+  const extra: Beat = { to: suras.length, page: v.page, ms: 1500, label: labelOf(v, q), lights: 0, scene: { place: 'Sure 27, ayet 30', tally: tally(suras.length) } };
+  beats.push(extra, { ...extra, lights: undefined, scene: { totals: [], grand: { id: 'grand', value: suras.length, label: 'sure', times: nineteen(suras.length) } } });
   return beats;
 };
 
@@ -775,7 +773,7 @@ export const CLAIMS: Claim[] = [
   { id: 33, text: "Sure 42 ile onu çevreleyen surelerde (Sure 41, 42 ve 43) “Ha” ve “Mim” harflerinin toplam geçişi 1045'tir.", expected: 1045, unit: 'harf', count: hm([41, 42, 43]) },
   { id: 34, text: "Kalan dört “Ha-Mim” suresinde (Sure 40, 44, 45 ve 46) “Ha” ve “Mim” harflerinin toplam geçişi 1102'dir.", expected: 1102, unit: 'harf', count: hm([40, 44, 45, 46]) },
   { id: 35, text: "Sure 42'nin başındaki “Ayn-Sin-Kaf” harflerinin bu suredeki toplam geçişi 209'dur.", expected: 209, unit: 'harf', count: initials([42], 'asQ') },
-  { id: 36, text: "Sure 19 (Meryem), “Kef-He-Ya-Ayn-Sad” harfleriyle başlar. Bu beş harfin suredeki toplam geçişi 798'dir.", expected: 798, unit: 'harf',
+  { id: 36, text: "Sure 19, “Kef-He-Ya-Ayn-Sad” harfleriyle başlar. Bu beş harfin suredeki toplam geçişi 798'dir.", expected: 798, unit: 'harf',
     note: '“Ya” sayımına ى ve ئ, “He” sayımına ة de girer.', count: initials([19], 'khYaS') },
   { id: 37, text: "“He”, “Ta-He”, “Ta-Sin” ve “Ta-Sin-Mim” başlangıçları Sure 19, 20, 26, 27 ve 28'de iç içe geçer. Bu harflerin beş suredeki toplam geçişi 1767'dir.", expected: 1767, unit: 'harf',
     note: 'Her surede yalnızca yanında yazan harfler sayılır. “He” sayımına ة de girer.',
@@ -826,31 +824,49 @@ export const CLAIMS: Claim[] = [
     } },
 ];
 
-// Altyazı standardı (sunum notu): sayarken şeritte başlık ve sayaç; sonda başlık, sayıların kaynağıyla toplamı ve 19'a göre etiketi.
-// Başlık fiilsiz kısa bir ifadedir: "yer · ne". Seslendirme cümleleri altyazıya yazılmaz.
+// Oynatıcı yazısının standardı, bütün maddelerde aynıdır:
+// 1. Üst satır "yer · sayılan şey"dir ve baştan sona değişmez (TITLES).
+// 2. Alt satırda yalnızca sayılar vardır; sonuç "toplam = 19 × kaç" diye biter.
+// 3. Sağda o an sayılanın yeri durur (placeOf); sayım yokken boştur.
+// Açıklama ve seslendirme cümleleri oynatıcıya yazılmaz.
 const TITLES: Record<number, string> = {
-  1: '1:1 Besmele · harf', 2: "Kuran · sure", 3: '96:1-5 · kelime', 4: '96:1-5 · harf', 5: 'Sure 96 · ayet',
+  1: '1:1 · harf', 2: "Kuran · sure", 3: '96:1-5 · kelime', 4: '96:1-5 · harf', 5: 'Sure 96 · ayet',
   6: 'Sure 96 → 114 · sure', 7: 'Sure 96 · harf', 8: 'Sure 110 · kelime', 9: '110:1 · harf', 10: '68:1-9 · kelime', 11: '73:1-10 · kelime',
-  14: 'Kuran · “İsm”', 16: 'Kuran · “Allah”', 17: 'Kuran · “Rahman”', 18: 'Kuran · “Rahim”', 23: 'Sure 50 · Kaf', 24: 'Sure 42 · Kaf',
-  25: 'Sure 42 ve 50 · Kaf', 27: "Kuran · Lut'un halkı", 28: 'Sure 68 · Nun', 29: 'Sure 7, 19, 38 · Sad', 30: 'Sure 36 · Ya, Sin',
+  12: '74:30 · on dokuz sayısı', 13: '74:30 → 1:1 · harf', 14: 'Kuran · “İsm”', 15: 'Kuran · “Bsm”', 16: 'Kuran · “Allah”', 17: 'Kuran · “Rahman”', 18: 'Kuran · “Rahim”',
+  19: 'Besmele · çarpım faktörleri', 20: 'Besmele · ebced değeri', 21: 'Kuran · sure ve Besmele', 22: 'Sure 9 → 27 · sure', 23: 'Sure 50 · Kaf', 24: 'Sure 42 · Kaf',
+  25: 'Sure 42, 50 · Kaf', 26: '50:1 · “Mecid”', 27: "Kuran · Lut'un halkı", 28: 'Sure 68 · Nun', 29: 'Sure 7, 19, 38 · Sad', 30: 'Sure 36 · Ya, Sin',
   31: 'Sure 40-46 · Ha, Mim', 32: 'Sure 40-46 · Ha, Mim', 33: 'Sure 41-43 · Ha, Mim', 34: 'Sure 40, 44-46 · Ha, Mim', 35: 'Sure 42 · Ayn, Sin, Kaf',
-  36: 'Sure 19 · Kef, He, Ya, Ayn, Sad', 37: 'Sure 19, 20, 26-28 · He, Ta, Sin, Mim', 51: 'Kuranî Başlangıçlar', };
+  36: 'Sure 19 · Kef, He, Ya, Ayn, Sad', 37: 'Sure 19-20, 26-28 · He, Ta, Sin, Mim', 51: 'Kuran · Kuranî Başlangıçlar',
+  52: 'Kuran · “Bunlar bu kitabın mucizeleridir”', };
+export const titleOf = ({ id, partial }: Claim) => (partial ? `Sure ${partial.sura} · ${partial.set.join(', ')}` : TITLES[id]);
+
+// Sayılanın yeri. Üst satırda yazan sure yinelenmez: tek surelik sayımda "Ayet 98", ötekilerde "Sure 40, ayet 7";
+// numarasız Besmele "Besmele"dir. Tek ayetlik sayımda yer zaten üst satırdadır
+export const placeOf = (claim: Claim, { units }: Result, { scene, turn, to }: Beat) => {
+  if (scene?.place !== undefined) return scene.place;
+  const u = units[to - 1];
+  const title = titleOf(claim);
+  if (!turn || !u || /^\d+:\d+ · /.test(title)) return '';
+  if (isSura(u)) return `Sure ${u.number}`;
+  if (/^(Sure \d+|\d+:\d+-\d+) · /.test(title)) return u.ayah ? `Ayet ${u.ayah}` : 'Besmele';
+  return `Sure ${u.sura}, ${u.ayah ? `ayet ${u.ayah}` : 'Besmele'}`;
+};
 
 export const beatsOf = (claim: Claim, result: Result, quran: Sura[]) => {
   if (claim.story) return claim.story(result, quran);
-  const title = TITLES[claim.id] ?? '';
-  const beats = countBeats(result, quran, title, result.units.length === result.total ? claim.unit.split(' (')[0] : 'yer');
+  const unit = claim.unit.split(' (')[0];
+  const beats = countBeats(result, quran, result.units.length === result.total ? unit : 'yer');
   const last = beats[beats.length - 1];
-  const sums = sumRows(result, last, title);
-  return last && !sums.length ? [...beats, closing(result, last, title)] : [...beats, ...sums];
+  const sums = sumRows(result, last);
+  return last && !sums.length ? [...beats, closing(result, last, unit)] : [...beats, ...sums];
 };
 
 // Satırları toplamı vermeyen ya da tek sayılık maddelerin son sahnesi: toplam, son sayılan yerden uçar
-const closing = ({ rows, total, units, legend }: Result, last: Beat, title: string): Beat => ({
+const closing = ({ rows, total, units, legend }: Result, last: Beat, unit?: string): Beat => ({
   ...last, ms: 1200, turn: undefined,
   scene: rows.length > 1
-    ? { text: title, tally: rows.map(row => ({ label: row.label, value: row.value, tone: toneOfLabel(legend, row.label) })) }
-    : { text: title, totals: [], grand: { id: 'grand', value: total, label: nineteen(total), from: { part: 'word', verse: '', n: units.length } } },
+    ? { tally: rows.map(row => ({ label: row.label, value: row.value, tone: toneOfLabel(legend, row.label) })) }
+    : { totals: [], grand: { id: 'grand', value: total, label: unit, times: nineteen(total), from: { part: 'word', verse: '', n: units.length } } },
 });
 
 // Blogun tablolarında her sayı türünün rengi vardır; altyazıdaki sayılar aynı renkleri alır (renkler index.css'te)
@@ -879,19 +895,19 @@ export const toneOfLabel = (legend: Legend | undefined, label: string) => {
 };
 
 // Toplamı satırlardan oluşan maddeler (Sure 42: 57, Sure 50: 57) sayımın sonunda altyazıda toplanır
-const sumRows = ({ rows, total, legend }: Result, last: Beat | undefined, title: string): Beat[] => {
-  const totals: Term[] = rows.map((row, i) => ({ id: `row${i}`, value: parseInt(row.value, 10), label: row.label, tone: toneOfLabel(legend, row.label) }));
+const sumRows = ({ rows, total, legend }: Result, last: Beat | undefined): Beat[] => {
+  const totals: Term[] = rows.map((row, i) => ({ id: `row${i}`, value: parseInt(row.value, 10), label: row.label.replace(/^(Sure \d+) \(.*/, '$1'), tone: toneOfLabel(legend, row.label) }));
   if (!last || rows.length < 2 || totals.reduce((sum, t) => sum + Number(t.value), 0) !== total) return [];
   const add = (ms: number, scene: Scene): Beat => ({ ...last, ms, turn: undefined, scene: { totals, ...scene } });
-  return [add(900, { text: title }), add(1800, { text: title, grand: { id: 'grand', value: total, label: nineteen(total) } })];
+  return [add(900, {}), add(1800, { grand: { id: 'grand', value: total, label: 'toplam', times: nineteen(total) } })];
 };
 
 // İşaretli farkı: "+5", "−1", "0"
 export const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
 
 // Mushaftaki sayımdan sonra Reşad'ın sayısı, farklı çıkan her ayet ve harf harf fark gösterilir
-const withDiffs = (r: Result, q: Sura[], title: string): Beat[] => {
-  const counted = countBeats(r, q, title, 'harf');
+const withDiffs = (r: Result, q: Sura[]): Beat[] => {
+  const counted = countBeats(r, q, 'harf');
   const last = counted[counted.length - 1];
   const labels = r.legend!.labels;
   const { diffs, resad } = r.table!;
@@ -900,20 +916,20 @@ const withDiffs = (r: Result, q: Sura[], title: string): Beat[] => {
   const add = (scene: Scene, label = last.label, page = last.page): Beat => ({ ...last, ms: 1800, hold: 2200, turn: undefined, label, page, scene });
   return [
     ...counted,
-    ...sumRows(r, last, title),
-    add({ text: "Reşad Halife'nin kitabı", totals: resad.map((value, i) => ({ id: `resad${i}`, value, label: labels[i], tone: i })), grand: { id: 'resad', value: claimed, label: nineteen(claimed) } }),
+    ...sumRows(r, last),
+    add({ place: "Reşad Halife'nin kitabı", totals: resad.map((value, i) => ({ id: `resad${i}`, value, label: labels[i], tone: i })), grand: { id: 'resad', value: claimed, label: 'toplam', times: nineteen(claimed) } }),
     ...diffs.map(({ sura, ayah, label, tone, table, mushaf }) => {
       const verse = q[sura - 1].verses.find(v => v.ayah === ayah)!;
       const key = verseKey(verse);
       // Ayet iki sayfaya bölünmüşse harfin daha çok geçtiği sayfa açılır
       const pages = r.units.filter((u, i) => !isSura(u) && verseKey(u) === key && r.legend!.units[i] === tone).map(u => u.page).sort((a, b) => a - b);
       return add({
-        text: `${key} · ${label}`,
+        place: `Ayet ${ayah} · ${label}`,
         focus: { verse: key, tone },
         tally: [{ label: 'Reşad Halife', value: table, tone }, { label: 'Mushaf', value: mushaf }],
       }, labelOf(verse, q), pages[Math.floor(pages.length / 2)]);
     }),
-    add({ text: 'Fark · mushaf − Reşad Halife', tally: [...gaps.map((value, i) => ({ label: labels[i], value: signed(value), tone: i })), { label: 'Toplam', value: signed(r.total - claimed) }] }),
+    add({ place: 'Fark', tally: [...gaps.map((value, i) => ({ label: labels[i], value: signed(value), tone: i })), { label: 'Toplam', value: signed(r.total - claimed) }] }),
   ];
 };
 
@@ -921,16 +937,16 @@ const withDiffs = (r: Result, q: Sura[], title: string): Beat[] => {
 // Sıradaki birim başka sayfadaysa sayfa çevrilir ve numara, sayfa açıldığı anda belirir.
 export const COUNT_MS = 551;
 
-function countBeats({ units, legend }: Result, quran: Sura[], heading?: string, unit?: string): Beat[] {
+function countBeats({ units, legend }: Result, quran: Sura[], unit?: string): Beat[] {
   if (units.length < 2) return [];
   const beats: Beat[] = [];
   // Harflerin kendi rengi varsa altyazıda her birinin sayacı kendi renginde ilerler
   const counts = legend?.labels.map(() => 0);
   let counted = 0;
   const tallyTo = (to: number): Scene | undefined => {
-    if (!legend || !counts) return unit ? { text: '', heading, tally: [{ label: unit, value: to }] } : undefined;
+    if (!legend || !counts) return unit ? { tally: [{ label: unit, value: to }] } : undefined;
     while (counted < to) counts[legend.units[counted++]]++;
-    return { text: '', heading, tally: legend.labels.map((label, tone) => ({ label, value: counts[tone], tone })) };
+    return { tally: legend.labels.map((label, tone) => ({ label, value: counts[tone], tone })) };
   };
   units.forEach((u, i) => beats.push({ to: i + 1, page: u.page, ms: COUNT_MS, turn: COUNT_MS, label: labelOf(u, quran), scene: tallyTo(i + 1) }));
   return beats;

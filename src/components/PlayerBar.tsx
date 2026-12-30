@@ -6,9 +6,10 @@ import { Hexagon, Info, Pause, Play, RotateCcw, SkipBack, SkipForward, Volume2, 
  * Dar yerde ikinci satıra iner; ekranın değil, kitap sütununun genişliğine bakar.
  */
 interface PlayerBarProps {
-  title: string;
+  title: string; // "yer · sayılan şey"; oynatma boyunca değişmez
+  place?: string; // o an sayılanın yeri
   badge?: React.ReactNode; // başlığın önünde, kitaptaki numara
-  status: string; // sahne yokken görünür
+  status?: string; // sayımı olmayan maddede sayıların yerine yazılır
   scene?: React.ReactNode; // sayımın altyazısı
   playLabel: string;
   playing: boolean;
@@ -33,7 +34,7 @@ interface PlayerBarProps {
   className: string;
 }
 
-const PlayerBar: React.FC<PlayerBarProps> = ({ title, badge, status, scene, playLabel, playing, canPlay, children, onPlay, onPrev, onNext, onRestart, speeds, speed, onSpeed, silent, onSilent, numbersShown, onNumbers, infoOpen, onInfo, autoNext, onAutoNext, isDark, className }) => {
+const PlayerBar: React.FC<PlayerBarProps> = ({ title, place, badge, status, scene, playLabel, playing, canPlay, children, onPlay, onPrev, onNext, onRestart, speeds, speed, onSpeed, silent, onSilent, numbersShown, onNumbers, infoOpen, onInfo, autoNext, onAutoNext, isDark, className }) => {
   const muted = isDark ? 'text-gray-400' : 'text-gray-600';
   const strong = isDark ? 'text-white' : 'text-gray-900';
   const blue = isDark ? 'text-blue-400' : 'text-blue-600';
@@ -45,10 +46,15 @@ const PlayerBar: React.FC<PlayerBarProps> = ({ title, badge, status, scene, play
         <button type="button" aria-label={playLabel} title={playLabel} onClick={onPlay} disabled={!canPlay} className="@4xl:row-span-2 flex items-center justify-center w-10 h-10 rounded-full bg-[#007aff] hover:bg-[#0062cc] text-white transition-all duration-300 active:scale-[0.98] disabled:opacity-30">
           {playing ? <Pause size={20} /> : <Play size={20} className="translate-x-px" />}
         </button>
-        <p className={`min-w-0 flex items-center gap-1.5 text-sm leading-5 font-bold ${strong}`} title={title}>{badge}<span aria-live="polite" className="truncate">{title}</span></p>
+        <p className={`min-w-0 flex items-center gap-1.5 text-sm leading-5 font-bold ${strong}`} title={title}>{badge}<span className="flex-1 line-clamp-2 @4xl:line-clamp-1">{title}</span>{place && (
+          <span aria-live="polite" className="shrink-0 max-w-1/2 text-right tabular-nums">
+            <span className="hidden @md:inline">{place}</span>
+            <span className="@md:hidden">{place.replace(/^Sure (\d+), ayet (\d+)$/, '$1:$2')}</span>
+          </span>
+        )}</p>
         {/* Boyu sabittir (dar yerde iki, en küçük telefonlarda üç satır): altyazı uzayıp kısalırken alttaki kitap kaymaz */}
         <div className={`order-1 @4xl:order-none col-span-3 @4xl:col-start-2 @4xl:row-start-2 flex items-start h-31 @2xs:h-21 @4xl:h-10 pt-1 @4xl:pt-0 ${strong}`}>
-          {scene ?? <p className={`truncate text-xs leading-5 tabular-nums ${muted}`}>{status}</p>}
+          {scene ?? (status && <p className={`truncate text-xs leading-5 tabular-nums ${muted}`}>{status}</p>)}
         </div>
         {onInfo && (
           <button type="button" aria-label="Açıklama" title="Açıklama" aria-expanded={infoOpen} onClick={onInfo} className={`mushaf-pager @4xl:row-start-1 @4xl:col-start-3 ${infoOpen ? blue : muted}`}><Info size={18} /></button>

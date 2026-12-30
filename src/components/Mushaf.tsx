@@ -7,7 +7,7 @@ import PlayerBar from './PlayerBar';
 import SeekBar from './SeekBar';
 import AyahTools from './AyahTools';
 import ClaimInfo, { hasInfo } from './ClaimInfo';
-import { beatsOf, CLAIMS, Claim, countClaim, kindOfTerm, kindOfTotal, Term, toneOf, VerseMarks } from '../lib/claims';
+import { beatsOf, CLAIMS, Claim, countClaim, kindOfTerm, kindOfTotal, placeOf, Term, titleOf, toneOf, VerseMarks } from '../lib/claims';
 import { tick } from '../lib/tick';
 import { narrationOf } from '../lib/narration';
 import { speak, tuneVoice } from '../lib/voice';
@@ -285,10 +285,12 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
   const partTones = useMemo(() => {
     if (!perStep) return result?.tones;
     const sum = steps.findIndex(s => s.scene?.grand);
-    const sumText = steps[sum]?.scene?.text;
+    const sumPlace = steps[sum]?.scene?.place;
     const last = steps[steps.length - 1].to;
-    return steps.map((s, i) => (s.lights !== undefined ? s.lights : !s.to || (sum >= 0 && s.to === last && (i >= sum || s.scene?.text === sumText)) ? null : result!.tones?.[s.to - 1] ?? toneOf(s.to)));
+    return steps.map((s, i) => (s.lights !== undefined ? s.lights : !s.to || (sum >= 0 && s.to === last && (i >= sum || s.scene?.place === sumPlace)) ? null : result!.tones?.[s.to - 1] ?? toneOf(s.to)));
   }, [perStep, result, steps]);
+  // Madde 32: yedi sureyi ikiye ayıran Ayn-Sin-Kaf'ın yeri çubukta noktayla görünür
+  const split = steps.find(s => s.cue === 'split');
   const stepAt = (part: number) => (perStep ? part : steps.findIndex(s => s.to >= part) + 1);
   // Oynarken ya da duraklatılmışken durum korunur; başlamamış ya da bitmiş sayım oradan oynamaya başlar
   // Dokunulan sayım hemen geçmez: bir önceki sayımın bittiği andan başlanır, göz yerini bulunca o sayılır.
@@ -420,11 +422,9 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
   };
   const info = hasInfo(claim, result);
   const playLabel = playing ? 'Durdur' : counting ? 'Devam et' : step === null ? 'Sayımı oynat' : 'Yeniden oynat';
-  // Son sayılan yer: "Sure 2: El-Bakara 45"
-  const scene = lastCounted?.scene;
-  // Altyazının başlığı: adımın anlattığı ya da sayılan şey ile son sayılan yer
-  const headline = scene && (scene.text || [scene.heading, lastCounted?.label].filter(Boolean).join(' · '));
-  const status = !steps.length ? 'Bu maddede sayım yok' : step === null ? 'Oynatmaya hazır' : playing ? 'Sayım başlıyor' : 'Duraklatıldı';
+  // Sayım başlamadan sayaçlar sıfırdadır
+  const zero = steps[0]?.scene?.tally?.filter(t => typeof t.value === 'number').map(t => ({ ...t, value: 0 }));
+  const scene = lastCounted ? lastCounted.scene : zero?.length ? { tally: zero } : undefined;
   const tone = perStep && step ? partTones?.[step - 1] : undefined;
   const lastUnit = steps.at(-1)?.to ?? 0;
   // Adım adım anlatılan maddede her ara sonuç (sum2, quotient3…) ait olduğu sayımın rengindedir.
@@ -526,9 +526,10 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
 
       <div ref={bookRef} className="flex-1 min-w-0 scroll-mt-20">
         <PlayerBar
-          title={headline || `${claim.id}. ${claim.text}`}
+          title={titleOf(claim)}
+          place={lastCounted && placeOf(claim, result, lastCounted)}
           badge={!!lastCounted?.to && typeof tone === 'number' && <Hex n={lastCounted.to} tone={tone} size={18} className="shrink-0" />}
-          status={status}
+          status={steps.length ? undefined : 'Bu maddede sayım yok'}
           scene={scene && <Subtitle key={claimId} scene={scene} speed={speed} open={perStep && !scene.grand && (scene.totals?.length ?? 0) < lastUnit} inkOf={inkOf} inkOfCount={label => kindInk(kindOfTotal(claim, label))} />}
           playLabel={steps.length || autoNext ? playLabel : 'Bu maddede sayım yok'}
           playing={playing}
@@ -556,6 +557,7 @@ const Mushaf = ({ isDark, isGlass }: { isDark: boolean; isGlass: boolean }) => {
               total={parts}
               done={step === null ? 0 : perStep ? step : Math.min(reached, parts)}
               tones={partTones}
+              mark={split && { after: split.to, tone: split.lights! }}
               labelOf={part => [perStep ? `Adım ${part} / ${parts}` : `${part}. sayım`, steps[stepAt(part) - 1]?.label].filter(Boolean).join(' · ')}
               onSeek={seek}
               isDark={isDark}

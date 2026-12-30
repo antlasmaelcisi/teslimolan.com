@@ -11,6 +11,7 @@ interface SeekBarProps {
   total: number; // parça sayısı
   done: number;
   tones?: (number | null)[]; // her parçanın rengi, null: hiçbir sayıma ait değil (gri); verilmezse dörtlü döngü
+  mark?: { after: number; tone: number }; // sayıma katılmayan vurgunun yeri: bu sayımdan hemen sonra, noktayla gösterilir
   labelOf: (part: number) => string;
   onSeek: (part: number, exact?: boolean) => void; // exact: klavyeyle adım adım gidiş
   isDark: boolean;
@@ -18,7 +19,7 @@ interface SeekBarProps {
 
 const MIN_PART = 2.6; // px, 1 px'lik aralıkla birlikte
 
-const SeekBar: React.FC<SeekBarProps> = ({ total, done, tones, labelOf, onSeek, isDark }) => {
+const SeekBar: React.FC<SeekBarProps> = ({ total, done, tones, mark, labelOf, onSeek, isDark }) => {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [aim, setAim] = useState<number | null>(null); // imlecin ya da parmağın gösterdiği parça
@@ -85,6 +86,9 @@ const SeekBar: React.FC<SeekBarProps> = ({ total, done, tones, labelOf, onSeek, 
         {aim !== null && layer(aim, 'opacity-40')}
         {layer(done, '')}
       </div>
+      {mark && (
+        <span aria-hidden="true" className={`absolute w-3 h-3 -translate-x-1/2 rounded-full border-2 pointer-events-none ${isDark ? 'border-[#1c1c1e]' : 'border-white'}`} style={{ left: `${(mark.after / total) * 100}%`, backgroundColor: `var(--mushaf-tone-${mark.tone})` }} />
+      )}
       {aim !== null && (
         <span className="absolute bottom-full z-20 px-2 py-1 rounded-md bg-black/80 text-white text-xs leading-4 whitespace-nowrap tabular-nums pointer-events-none" style={{ left: `${place}%`, transform: `translateX(-${place}%)` }}>
           {labelOf(aim)}
